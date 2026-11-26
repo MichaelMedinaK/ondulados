@@ -1,0 +1,185 @@
+import { z } from "zod";
+import { INGREDIENT_KINDS, PAYMENT_METHODS } from "./constants";
+
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Máximo ${max} caracteres.`)
+    .optional()
+    .transform((v) => (v ? v : null));
+
+// Los selects envían "" cuando no hay elección; se normaliza a null.
+const nullableId = z
+  .string()
+  .max(40)
+  .nullish()
+  .transform((v) => (v ? v : null));
+
+const email = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .email("Correo electrónico inválido.")
+  .max(254);
+
+// bcrypt trunca a 72 bytes
+const password = z
+  .string()
+  .min(8, "Mínimo 8 caracteres.")
+  .max(72, "Máximo 72 caracteres.")
+  .regex(/[A-Za-z]/, "Debe incluir al menos una letra.")
+  .regex(/\d/, "Debe incluir al menos un número.");
+
+export const loginSchema = z.object({
+  email,
+  password: z.string().min(1).max(72),
+});
+
+const name = z.string().trim().min(2, "Ingresa tu nombre.").max(80);
+
+// Validación por campo para feedback en tiempo real en los formularios.
+export const authFields = { name, email, password };
+
+export const firstError = (schema: z.ZodType, value: unknown) => {
+  const result = schema.safeParse(value);
+  return result.success ? undefined : result.error.issues[0].message;
+};
+
+export const registerSchema = z
+  .object({
+    name,
+    email,
+    password,
+    confirmPassword: z.string(),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Las contraseñas no coinciden.",
+  });
+
+export const forgotPasswordSchema = z.object({ email });
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().min(1),
+    password,
+    confirmPassword: z.string(),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Las contraseñas no coinciden.",
+  });
+
+export const productSchema = z.object({
+  id: z.string().min(1).optional(),
+  name: z.string().trim().min(2, "Ingresa el nombre del producto.").max(120),
+  sku: optionalText(40),
+  category: optionalText(60),
+  unit: z.string().trim().min(1, "Ingresa la unidad.").max(10),
+  price: z.coerce.number().min(0, "El precio no puede ser negativo.").max(100_000_000),
+  stock: z.coerce.number().int("El stock debe ser entero.").min(0).max(1_000_000),
+  minStock: z.coerce.number().int().min(0).max(1_000_000),
+  isActive: z.boolean(),
+  autoPrice: z.boolean(),
+});
+
+export const adjustStockSchema = z.object({
+  productId: z.string().min(1),
+  delta: z.coerce
+    .number()
+    .int("La cantidad debe ser entera.")
+    .refine((n) => n !== 0, "La cantidad no puede ser 0.")
+    .refine((n) => Math.abs(n) <= 1_000_000, "Cantidad fuera de rango."),
+});
+
+export const ingredientSchema = z.object({
+  id: z.string().min(1).optional(),
+  name: z.string().trim().min(2, "Ingresa el nombre del insumo.").max(80),
+  kind: z.enum(INGREDIENT_KINDS, { message: "Selecciona el tipo de insumo." }),
+  unit: z.string().trim().min(1, "Ingresa la unidad.").max(10),
+  packSize: z.coerce
+    .number()
+    .positive("El contenido del lote debe ser mayor a 0.")
+    .max(10_000_000),
+  packPrice: z.coerce.number().min(0, "El precio del lote no puede ser negativo.").max(100_000_000),
+  stock: z.coerce.number().min(0, "El stock no puede ser negativo.").max(10_000_000),
+  minStock: z.coerce.number().min(0).max(10_000_000),
+  isActive: z.boolean(),
+});
+
+export const adjustIngredientStockSchema = z.object({
+  ingredientId: z.string().min(1),
+  delta: z.coerce
+    .number()
+    .refine((n) => n !== 0, "La cantidad no puede ser 0.")
+    .refine((n) => Math.abs(n) <= 10_000_000, "Cantidad fuera de rango."),
+});
+
+export const recipeSchema = z.object({
+  id: z.string().min(1).optional(),
+  name: z.string().trim().min(2, "Ingresa el nombre de la receta.").max(120),
+  yieldQty: z.coerce
+    .number()
+    .int("El rinde debe ser entero.")
+    .min(1, "El rinde debe ser al menos 1.")
+    .max(100_000),
+  baseRecipeId: nullableId,
+  productId: nullableId,
+  items: z
+    .array(
+      z.object({
+        ingredientId: z.string().min(1),
+        quantity: z.coerce
+          .number()
+          .positive("Las cantidades deben ser mayores a 0.")
+          .max(10_000_000),
+      }),
+    )
+    .max(100, "Demasiados renglones en la receta.")
+    .refine(
+      (items) => new Set(items.map((i) => i.ingredientId)).size === items.length,
+      "Hay insumos repetidos en la receta.",
+    ),
+});
+
+export const pricingSettingsSchema = z.object({
+  markupPercent: z.coerce
+    .number()
+    .min(0, "El margen no puede ser negativo.")
+    .max(1000, "Margen fuera de rango."),
+  wastePercent: z.coerce.number().min(0, "La merma no puede ser negativa.").max(100),
+  roundTo: z.coerce
+    .number()
+    .int("El redondeo debe ser entero.")
+    .min(0, "El redondeo no puede ser negativo.")
+    .max(100_000),
+});
+
+export const orderSchema = z.object({
+  customerName: z.string().trim().min(2, "Ingresa el nombre del cliente.").max(100),
+  customerPhone: optionalText(30),
+  paymentMethod: z.enum(PAYMENT_METHODS, { message: "Selecciona un método de pago." }),
+  deliveryFee: z.coerce.number().min(0, "El envío no puede ser negativo.").max(10_000_000),
+  address: z.object({
+    street: z.string().trim().min(2, "Ingresa la calle.").max(120),
+    streetNumber: z.string().trim().min(1, "Ingresa la numeración.").max(20),
+    apartment: optionalText(30),
+    city: optionalText(80),
+    notes: optionalText(300),
+  }),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        quantity: z.coerce.number().int().min(1).max(999),
+      }),
+    )
+    .min(1, "Agrega al menos un producto."),
+});
+
+export type ProductInput = z.input<typeof productSchema>;
+export type OrderInput = z.input<typeof orderSchema>;
+export type IngredientInput = z.input<typeof ingredientSchema>;
+export type RecipeInput = z.input<typeof recipeSchema>;
+export type PricingSettingsInput = z.input<typeof pricingSettingsSchema>;

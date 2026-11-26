@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: ondulados-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ondulados
+      POSTGRES_PASSWORD: ondulados
+      POSTGRES_DB: ondulados
+    ports:
+      # Solo loopback y puerto 5433 para no chocar con un Postgres local
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ondulados-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ondulados -d ondulados"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  ondulados-pgdata:

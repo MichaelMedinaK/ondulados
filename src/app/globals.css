@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+  Fondos: blanco en claro y negro en oscuro.
+  Textos, acentos, bordes, sombras y estados: solo la paleta (RGB por canal para admitir transparencias):
+    burgundy #490914 · amber #FFB320 · peach #FEB78A · brown #431A0E
+  Los estados se distinguen por relleno, borde, ícono y texto.
+*/
+@layer base {
+  :root {
+    --bg: 255 255 255; /* blanco */
+    --fg: 67 26 14; /* brown */
+    --surface: 255 255 255;
+    --surface-alpha: 1;
+    --primary: 73 9 20; /* burgundy */
+    --on-primary: 254 183 138; /* peach */
+    --danger: 73 9 20; /* burgundy */
+    color-scheme: light;
+  }
+
+  .dark {
+    --bg: 0 0 0; /* negro */
+    --fg: 254 183 138; /* peach */
+    --surface: 0 0 0;
+    --surface-alpha: 1;
+    --primary: 255 179 32; /* amber */
+    --on-primary: 67 26 14; /* brown */
+    --danger: 255 179 32; /* amber */
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-bg text-fg antialiased;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  .label {
+    @apply mb-1.5 block text-sm font-semibold text-fg;
+  }
+  .input {
+    @apply min-h-11 w-full rounded-lg border-2 border-fg/40 bg-bg px-3 py-2 text-base text-fg placeholder:text-fg/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-60;
+  }
+  .input-invalid {
+    @apply border-danger focus:border-danger focus:ring-danger/30;
+  }
+  .btn {
+    @apply inline-flex min-h-11 select-none items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-bg active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100;
+  }
+  .btn-icon {
+    @apply btn h-11 w-11 px-0;
+  }
+  .btn-primary {
+    @apply btn bg-primary text-on-primary hover:brightness-110;
+  }
+  .btn-secondary {
+    @apply btn border-2 border-fg/40 text-fg hover:bg-fg/10;
+  }
+  .btn-ghost {
+    @apply btn text-fg hover:bg-fg/10;
+  }
+  .btn-danger {
+    @apply btn border-2 border-danger/60 text-danger hover:bg-danger/10;
+  }
+  .card {
+    @apply rounded-xl border-2 border-fg/25 bg-surface p-4 shadow-card;
+  }
+  .field-error {
+    @apply mt-1.5 flex items-start gap-1.5 text-sm font-semibold text-danger;
+  }
+  .alert {
+    @apply flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm font-medium;
+  }
+  .alert-error {
+    @apply alert border-transparent bg-fg text-on-primary;
+  }
+  .alert-success {
+    @apply alert border-transparent bg-amber text-brown;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold;
+  }
+  .chip {
+    @apply inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border-2 border-fg/30 px-4 text-sm font-semibold text-fg transition hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.97];
+  }
+  .chip-active {
+    @apply border-primary bg-primary text-on-primary hover:bg-primary;
+  }
+}

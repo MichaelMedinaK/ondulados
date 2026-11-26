@@ -1,0 +1,174 @@
+import { prisma } from "@/lib/prisma";
+import { ACTIVE_ORDER_STATUSES, TIMEZONE } from "@/lib/constants";
+import { suggestPrice, unitCostOf } from "@/lib/costing";
+import { costOfRecipe, loadIngredientCosts, loadPricingRules, RECIPE_INCLUDE } from "@/lib/costing-server";
+import type {
+  DashboardStats,
+  IngredientDTO,
+  OrderDTO,
+  PricingRulesDTO,
+  ProductDTO,
+  RecipeDTO,
+} from "@/types";
+
+// Inicio del día calendario en la zona horaria del negocio (el servidor suele correr en UTC).
+function startOfTodayIn(timeZone: string) {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)!.value);
+  const localAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  const offsetMs = localAsUtc - Math.floor(now.getTime() / 1000) * 1000;
+  return new Date(Date.UTC(get("year"), get("month") - 1, get("day")) - offsetMs);
+}
+
+export async function getDashboardStats(): Promise<DashboardStats> {
+  const [today, activeOrders] = await Promise.all([
+    prisma.order.aggregate({
+      where: { createdAt: { gte: startOfTodayIn(TIMEZONE) }, status: { not: "CANCELADO" } },
+      _sum: { total: true },
+      _count: true,
+    }),
+    prisma.order.count({ where: { status: { in: [...ACTIVE_ORDER_STATUSES] } } }),
+  ]);
+  return {
+    salesToday: today._sum.total?.toNumber() ?? 0,
+    ordersToday: today._count,
+    activeOrders,
+  };
+}
+
+export async function getProducts(): Promise<ProductDTO[]> {
+  const [rows, ingredients, rules] = await Promise.all([
+    prisma.product.findMany({
+      orderBy: [{ isActive: "desc" }, { name: "asc" }],
+      include: { recipe: { include: RECIPE_INCLUDE } },
+    }),
+    loadIngredientCosts(),
+    loadPricingRules(),
+  ]);
+
+  return rows.map((p) => {
+    const cost = p.recipe ? costOfRecipe(p.recipe, ingredients) : null;
+    return {
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      category: p.category,
+      unit: p.unit,
+      price: p.price.toNumber(),
+      stock: p.stock,
+      minStock: p.minStock,
+      isActive: p.isActive,
+      autoPrice: p.autoPrice,
+      recipeId: p.recipe?.id ?? null,
+      unitCost: cost?.unitCost ?? null,
+      suggestedPrice: cost ? suggestPrice(cost.unitCost, rules) : null,
+    };
+  });
+}
+
+export async function getIngredients(): Promise<IngredientDTO[]> {
+  const rows = await prisma.ingredient.findMany({
+    orderBy: [{ isActive: "desc" }, { name: "asc" }],
+    include: { _count: { select: { recipeItems: true } } },
+  });
+  return rows.map((i) => {
+    const packSize = i.packSize.toNumber();
+    const packPrice = i.packPrice.toNumber();
+    return {
+      id: i.id,
+      name: i.name,
+      kind: i.kind,
+      unit: i.unit,
+      packSize,
+      packPrice,
+      unitCost: unitCostOf({ packSize, packPrice }),
+      stock: i.stock.toNumber(),
+      minStock: i.minStock.toNumber(),
+      isActive: i.isActive,
+      recipeCount: i._count.recipeItems,
+    };
+  });
+}
+
+export async function getRecipes(): Promise<RecipeDTO[]> {
+  const [rows, ingredients, rules] = await Promise.all([
+    prisma.recipe.findMany({
+      orderBy: [{ productId: "asc" }, { name: "asc" }],
+      include: {
+        ...RECIPE_INCLUDE,
+        product: { select: { name: true } },
+        _count: { select: { variants: true } },
+      },
+    }),
+    loadIngredientCosts(),
+    loadPricingRules(),
+  ]);
+
+  return rows.map((r) => {
+    const cost = costOfRecipe(r, ingredients);
+    return {
+      id: r.id,
+      name: r.name,
+      yieldQty: r.yieldQty,
+      baseRecipeId: r.baseRecipeId,
+      baseRecipeName: r.baseRecipe?.name ?? null,
+      productId: r.productId,
+      productName: r.product?.name ?? null,
+      variantCount: r._count.variants,
+      items: r.items.map((i) => ({ ingredientId: i.ingredientId, quantity: i.quantity.toNumber() })),
+      lines: cost.lines,
+      batchCost: cost.batchCost,
+      unitCost: cost.unitCost,
+      suggestedPrice: suggestPrice(cost.unitCost, rules),
+    };
+  });
+}
+
+export async function getPricingRules(): Promise<PricingRulesDTO> {
+  return loadPricingRules();
+}
+
+export async function getOrders(limit = 100): Promise<OrderDTO[]> {
+  const rows = await prisma.order.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+    include: { items: true, deliveryAddress: true, createdBy: { select: { name: true } } },
+  });
+  return rows.map((o) => ({
+    id: o.id,
+    number: o.number,
+    status: o.status,
+    paymentMethod: o.paymentMethod,
+    customerName: o.customerName,
+    customerPhone: o.customerPhone,
+    subtotal: o.subtotal.toNumber(),
+    deliveryFee: o.deliveryFee.toNumber(),
+    total: o.total.toNumber(),
+    createdAt: o.createdAt.toISOString(),
+    createdByName: o.createdBy.name,
+    items: o.items.map((i) => ({
+      id: i.id,
+      productName: i.productName,
+      unitPrice: i.unitPrice.toNumber(),
+      quantity: i.quantity,
+      lineTotal: i.lineTotal.toNumber(),
+    })),
+    address: o.deliveryAddress && {
+      street: o.deliveryAddress.street,
+      streetNumber: o.deliveryAddress.streetNumber,
+      apartment: o.deliveryAddress.apartment,
+      city: o.deliveryAddress.city,
+      notes: o.deliveryAddress.notes,
+    },
+  }));
+}
