@@ -30,6 +30,7 @@ export function PricingRulesForm({ rules, canWrite }: Props) {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canWrite) return;
     setError(undefined);
     startTransition(async () => {
       const res = await savePricingSettings(draft);
@@ -45,6 +46,9 @@ export function PricingRulesForm({ rules, canWrite }: Props) {
         <p className="text-sm text-fg/70">
           Se aplican a toda receta y recalculan los productos con precio automático.
         </p>
+        {!canWrite && (
+          <p className="text-sm text-fg/70">Solo un administrador puede cambiar estos valores.</p>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">

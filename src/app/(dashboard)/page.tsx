@@ -1,5 +1,7 @@
+import { CircleAlert } from "lucide-react";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
+import { logoutAction } from "@/actions/auth";
+import { getCurrentAccess } from "@/lib/authz";
 import { hasPermission } from "@/lib/permissions";
 import { DEFAULT_PRICING_RULES } from "@/lib/constants";
 import {
@@ -11,12 +13,35 @@ import {
   getRecipes,
 } from "@/lib/queries";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export default async function HomePage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+  const access = await getCurrentAccess();
+  if (!access.ok) {
+    if (access.reason === "anonymous") redirect("/login");
+    const passwordChanged = access.reason === "password_changed";
 
-  const { permissions } = session.user;
+    return (
+      <main className="mx-auto max-w-lg p-4 md:p-8">
+        <EmptyState
+          icon={CircleAlert}
+          title={passwordChanged ? "Sesión finalizada" : "Cuenta sin acceso"}
+          description={access.error}
+          action={
+            <form action={logoutAction}>
+              <button type="submit" className="btn-secondary">
+                {passwordChanged ? "Volver a iniciar sesión" : "Cerrar sesión"}
+              </button>
+            </form>
+          }
+        />
+      </main>
+    );
+  }
+
+  const { name, role, permissions } = access.user;
+  if (role === "ADMIN") redirect("/admin/usuarios");
+
   const canReadStock = hasPermission(permissions, "STOCK_READ");
   const canSell = hasPermission(permissions, "ORDER_CREATE");
   const canReadOrders = hasPermission(permissions, "ORDER_READ");
@@ -33,7 +58,7 @@ export default async function HomePage() {
 
   return (
     <DashboardShell
-      user={{ name: session.user.name ?? session.user.email ?? "Usuario", role: session.user.role }}
+      user={{ name, role }}
       permissions={permissions}
       products={products}
       orders={orders}

@@ -9,7 +9,7 @@ import type { ProductDTO } from "@/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { useToast } from "@/components/ui/Toast";
-import { getStockLevel, isLowStock, isMadeToOrder, productIcon, StockBadge } from "./product-ui";
+import { getStockLevel, isLowStock, productIcon, StockBadge } from "./product-ui";
 import { StockAdjustSheet } from "./StockAdjustSheet";
 
 interface Props {
@@ -108,9 +108,7 @@ export function StockPanel({ products, canWrite }: Props) {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isMadeToOrder(p) ? (
-                          <span className="text-sm font-semibold text-fg/70">Según insumos</span>
-                        ) : canWrite ? (
+                        {canWrite ? (
                           <InlineStock product={p} onOpenAdjust={() => setAdjusting(p)} />
                         ) : (
                           <span className="text-base font-extrabold tabular-nums">{p.stock} <span className="text-xs font-medium text-fg/70">{p.unit}</span></span>
@@ -119,12 +117,10 @@ export function StockPanel({ products, canWrite }: Props) {
                       <td className="px-4 py-3"><StockBadge level={level} /></td>
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
-                          {!isMadeToOrder(p) && (
-                            <button className="btn-secondary" onClick={() => setAdjusting(p)}>
-                              <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-                              Ajustar
-                            </button>
-                          )}
+                          <button className="btn-secondary" onClick={() => setAdjusting(p)}>
+                            <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                            Ajustar
+                          </button>
                         </td>
                       )}
                     </tr>
@@ -158,16 +154,14 @@ export function StockPanel({ products, canWrite }: Props) {
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    {isMadeToOrder(p) ? (
-                      <span className="text-sm font-semibold text-fg/70">Según insumos</span>
-                    ) : canWrite ? (
+                    {canWrite ? (
                       <InlineStock product={p} onOpenAdjust={() => setAdjusting(p)} />
                     ) : (
                       <span className="text-lg font-extrabold tabular-nums">{p.stock} <span className="text-xs font-medium text-fg/70">{p.unit}</span></span>
                     )}
                     <StockBadge level={level} />
                   </div>
-                  {canWrite && !isMadeToOrder(p) && (
+                  {canWrite && (
                     <button className="btn-secondary w-full" onClick={() => setAdjusting(p)}>
                       <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                       Ajustar stock y mínimo

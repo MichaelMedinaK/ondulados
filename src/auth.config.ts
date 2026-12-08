@@ -1,5 +1,4 @@
 import type { NextAuthConfig } from "next-auth";
-import { ROLE_ROUTES } from "@/lib/permissions";
 
 // Rutas solo para visitantes: un usuario con sesión es redirigido a "/".
 const GUEST_PATHS = ["/login", "/forgot-password"];
@@ -17,36 +16,27 @@ export const authConfig = {
   callbacks: {
     authorized({ auth, request: { nextUrl } }) {
       const { pathname } = nextUrl;
-      const user = auth?.user;
+      const userId = auth?.user.id;
 
       if (OPEN_PATHS.some((p) => matches(pathname, p))) return true;
 
       if (GUEST_PATHS.some((p) => matches(pathname, p))) {
-        return user ? Response.redirect(new URL("/", nextUrl)) : true;
+        return userId ? Response.redirect(new URL("/", nextUrl)) : true;
       }
 
-      if (!user) return false; // redirige a pages.signIn
-
-      const restricted = Object.entries(ROLE_ROUTES).find(([prefix]) =>
-        matches(pathname, prefix),
-      );
-      if (restricted && !restricted[1].includes(user.role)) {
-        return Response.redirect(new URL("/", nextUrl));
-      }
-      return true;
+      return !!userId; // El servidor valida el rol actual antes de leer datos o ejecutar acciones.
     },
     jwt({ token, user }) {
       if (user) {
         token.id = user.id!;
-        token.role = user.role;
-        token.permissions = user.permissions;
+        token.passwordVersion = user.passwordVersion;
       }
       return token;
     },
     session({ session, token }) {
       session.user.id = token.id;
-      session.user.role = token.role;
-      session.user.permissions = token.permissions;
+      // Las sesiones emitidas antes de la migración empiezan en la versión inicial.
+      session.user.passwordVersion = token.passwordVersion ?? 0;
       return session;
     },
   },

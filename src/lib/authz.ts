@@ -1,32 +1,55 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { hasPermission, type Permission } from "@/lib/permissions";
+import { hasPermission, ROLE_PERMISSIONS, type Permission } from "@/lib/permissions";
 
-// Verificación server-side para Server Actions; el middleware solo cubre navegación.
-export async function authorize(permission: Permission) {
-  const session = await auth();
-  if (!session?.user) {
-    return { ok: false as const, error: "Sesión expirada. Inicia sesión nuevamente." };
-  }
-  if (!hasPermission(session.user.permissions, permission)) {
-    return { ok: false as const, error: "No tienes permisos para realizar esta acción." };
-  }
-  return { ok: true as const, user: session.user };
-}
+const FORBIDDEN = { ok: false, error: "No tienes permisos para realizar esta acción." } as const;
 
-// ADMIN y GASTRONOMICO comparten todos los permisos, así que el rol se valida contra la BD:
-// el JWT dura 12 h y un admin degradado o desactivado debe perder acceso de inmediato.
-export async function authorizeAdmin() {
+// Los cambios de rol y las bajas se aplican aunque la sesión JWT siga vigente.
+export async function getCurrentAccess() {
   const session = await auth();
-  if (!session?.user) {
-    return { ok: false as const, error: "Sesión expirada. Inicia sesión nuevamente." };
+  if (!session?.user.id) {
+    return { ok: false, reason: "anonymous", error: "Sesión expirada. Inicia sesión nuevamente." } as const;
   }
+
   const current = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { isActive: true, role: { select: { name: true } } },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      isActive: true,
+      passwordVersion: true,
+      role: { select: { name: true, permissions: true } },
+    },
   });
-  if (!current?.isActive || current.role.name !== "ADMIN") {
-    return { ok: false as const, error: "No tienes permisos para realizar esta acción." };
+  if (!current?.isActive) {
+    return { ok: false, reason: "inactive", error: "Tu cuenta no está disponible. Contacta a un administrador." } as const;
   }
-  return { ok: true as const, user: session.user };
+  if (current.passwordVersion !== session.user.passwordVersion) {
+    return { ok: false, reason: "password_changed", error: "Tu contraseña cambió. Vuelve a iniciar sesión." } as const;
+  }
+
+  const { id, name, email, role } = current;
+  return {
+    ok: true as const,
+    user: {
+      id,
+      name: name ?? email,
+      role: role.name,
+      passwordVersion: current.passwordVersion,
+      permissions: role.name === "ADMIN" ? [...ROLE_PERMISSIONS.ADMIN] : role.permissions,
+    },
+  };
+}
+
+export async function authorize(permission: Permission) {
+  const access = await getCurrentAccess();
+  if (!access.ok) return access;
+  return hasPermission(access.user.permissions, permission) ? access : FORBIDDEN;
+}
+
+export async function authorizeAdmin() {
+  const access = await getCurrentAccess();
+  if (!access.ok) return access;
+  return access.user.role === "ADMIN" ? access : FORBIDDEN;
 }

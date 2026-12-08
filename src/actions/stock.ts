@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { authorize } from "@/lib/authz";
-import { recalcAutoPrices, TX_OPTIONS } from "@/lib/costing-server";
+import { BusinessError, recalcAutoPrices, TX_OPTIONS, writeRecipe } from "@/lib/costing-server";
 import {
   adjustStockSchema,
   productSchema,
@@ -20,7 +20,7 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult> {
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const { id, ...data } = parsed.data;
+  const { id, recipe, ...data } = parsed.data;
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -29,10 +29,25 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult> {
         ? await tx.product.update({ where: { id }, data })
         : await tx.product.create({ data });
 
+      if (recipe === null) {
+        await tx.recipe.deleteMany({ where: { productId: product.id } });
+      } else if (recipe) {
+        const existing = await tx.recipe.findUnique({ where: { productId: product.id }, select: { id: true } });
+        await writeRecipe(tx, {
+          id: existing?.id,
+          name: product.name,
+          yieldQty: recipe.yieldQty,
+          baseRecipeId: recipe.baseRecipeId,
+          productId: product.id,
+          items: recipe.items,
+        });
+      }
+
       // Con precio automático manda la receta, no el precio escrito en el formulario.
       if (product.autoPrice) await recalcAutoPrices(tx, [product.id]);
     }, TX_OPTIONS);
   } catch (error) {
+    if (error instanceof BusinessError) return { ok: false, error: error.message };
     if (typeof error === "object" && error && "code" in error && error.code === "P2002") {
       return { ok: false, error: "Ya existe un producto con ese SKU." };
     }

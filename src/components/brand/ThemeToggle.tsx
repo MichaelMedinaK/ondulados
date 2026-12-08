@@ -24,7 +24,7 @@ export function ThemeToggle({ iconOnly = false, className }: ThemeToggleProps) {
       type="button"
       onClick={toggle}
       aria-label="Cambiar entre modo claro y oscuro"
-      className={cn(iconOnly ? "btn-icon" : "btn", "border-2 border-fg/40 hover:bg-fg/10", className)}
+      className={cn(iconOnly ? "btn-icon" : "btn", "text-muted hover:bg-fg/10", className)}
     >
       <Moon aria-hidden="true" className="h-5 w-5 dark:hidden" />
       <Sun aria-hidden="true" className="hidden h-5 w-5 dark:block" />

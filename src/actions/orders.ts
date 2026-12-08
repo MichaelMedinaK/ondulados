@@ -4,45 +4,12 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { authorize } from "@/lib/authz";
-import { ingredientUsageFor, TX_OPTIONS, type IngredientUsage } from "@/lib/costing-server";
+import { TX_OPTIONS } from "@/lib/costing-server";
 import { ORDER_STATUSES, ORDER_TRANSITIONS, type OrderStatus } from "@/lib/constants";
 import { orderSchema, type OrderInput } from "@/lib/validations";
 import type { ActionResult } from "@/types";
 
 class BusinessError extends Error {}
-
-const toDecimal = (quantity: number) => new Prisma.Decimal(quantity).toDecimalPlaces(3);
-
-// Descuenta (sign -1) o repone (sign 1) los insumos que consume la venta.
-async function applyIngredientUsage(
-  tx: Prisma.TransactionClient,
-  usage: IngredientUsage[],
-  sign: 1 | -1,
-) {
-  for (const item of usage) {
-    const quantity = toDecimal(item.quantity);
-    if (quantity.isZero()) continue;
-
-    if (sign === 1) {
-      await tx.ingredient.update({
-        where: { id: item.ingredientId },
-        data: { stock: { increment: quantity } },
-      });
-      continue;
-    }
-
-    // La condición evita existencias negativas de forma atómica.
-    const { count } = await tx.ingredient.updateMany({
-      where: { id: item.ingredientId, stock: { gte: quantity } },
-      data: { stock: { decrement: quantity } },
-    });
-    if (count === 0) {
-      throw new BusinessError(
-        `No alcanza el insumo "${item.name}": se necesitan ${quantity.toNumber()} ${item.unit}.`,
-      );
-    }
-  }
-}
 
 export async function createOrder(input: OrderInput): Promise<ActionResult<{ number: number }>> {
   const authz = await authorize("ORDER_CREATE");
@@ -76,19 +43,14 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ num
         return { productId: p.id, productName: p.name, unitPrice: p.price, quantity, lineTotal };
       });
 
-      const { usage, productIdsWithRecipe } = await ingredientUsageFor(tx, lines);
-
+      // Todas las ventas descuentan stock de producto terminado; la receta solo sirve para costeo.
       for (const line of lines) {
-        // Los productos con receta descuentan insumos, no producto terminado.
-        if (productIdsWithRecipe.has(line.productId)) continue;
         const { count } = await tx.product.updateMany({
           where: { id: line.productId, stock: { gte: line.quantity } },
           data: { stock: { decrement: line.quantity } },
         });
         if (count === 0) throw new BusinessError(`Stock insuficiente de "${line.productName}".`);
       }
-
-      await applyIngredientUsage(tx, usage, -1);
 
       const fee = new Prisma.Decimal(deliveryFee).toDecimalPlaces(2);
       return tx.order.create({
@@ -99,7 +61,7 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ num
           total: subtotal.add(fee),
           createdById: authz.user.id,
           items: { create: lines },
-          deliveryAddress: { create: address },
+          deliveryAddress: address ? { create: address } : undefined,
         },
         select: { number: true },
       });
@@ -142,16 +104,12 @@ export async function updateOrderStatus(input: {
       if (count === 0) throw new BusinessError("El pedido fue modificado por otro usuario.");
 
       if (status === "CANCELADO") {
-        // Se repone con la receta vigente hoy; si cambió, el costeo histórico no se recalcula.
-        const { usage, productIdsWithRecipe } = await ingredientUsageFor(tx, order.items);
         for (const item of order.items) {
-          if (productIdsWithRecipe.has(item.productId)) continue;
           await tx.product.update({
             where: { id: item.productId },
             data: { stock: { increment: item.quantity } },
           });
         }
-        await applyIngredientUsage(tx, usage, 1);
       }
     }, TX_OPTIONS);
   } catch (error) {

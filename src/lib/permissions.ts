@@ -1,5 +1,3 @@
-// Sin imports de Prisma: este módulo también se ejecuta en el runtime Edge (middleware).
-
 export const ROLE_NAMES = ["ADMIN", "GASTRONOMICO", "OPERADOR"] as const;
 export type RoleName = (typeof ROLE_NAMES)[number];
 
@@ -13,7 +11,7 @@ export const PERMISSIONS = [
 export type Permission = (typeof PERMISSIONS)[number];
 
 export const ROLE_PERMISSIONS: Record<RoleName, readonly Permission[]> = {
-  ADMIN: PERMISSIONS,
+  ADMIN: [],
   GASTRONOMICO: [
     "STOCK_READ",
     "STOCK_WRITE",
@@ -25,14 +23,9 @@ export const ROLE_PERMISSIONS: Record<RoleName, readonly Permission[]> = {
 };
 
 export const ROLE_DESCRIPTIONS: Record<RoleName, string> = {
-  ADMIN: "Acceso total",
+  ADMIN: "Gestiona usuarios y parámetros de precio",
   GASTRONOMICO: "Gestiona stock, ventas y pedidos",
   OPERADOR: "Registra ventas y actualiza pedidos; stock solo lectura",
-};
-
-// Prefijos de ruta restringidos por rol (los no listados solo requieren sesión).
-export const ROLE_ROUTES: Record<string, readonly RoleName[]> = {
-  "/admin": ["ADMIN"],
 };
 
 export function hasPermission(

@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Search, ShoppingCart, UtensilsCrossed } from "lucide-react";
+import { ArrowRight, Plus, Search, ShoppingCart, UtensilsCrossed } from "lucide-react";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createOrder } from "@/actions/orders";
 import { cn } from "@/lib/cn";
@@ -11,8 +11,8 @@ import type { OrderDTO, ProductDTO } from "@/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { useToast } from "@/components/ui/Toast";
-import { productIcon, isMadeToOrder, saleLimitOf } from "./product-ui";
-import { SaleTicket, type SaleFormState, type TicketLine } from "./SaleTicket";
+import { productIcon, saleLimitOf } from "./product-ui";
+import { SaleTicket, type DeliveryMode, type SaleFormState, type TicketLine } from "./SaleTicket";
 
 const EMPTY_FORM: SaleFormState = {
   customerName: "",
@@ -27,15 +27,17 @@ const EMPTY_FORM: SaleFormState = {
 interface Props {
   products: ProductDTO[];
   orders: OrderDTO[];
+  onGoToStock?: () => void;
 }
 
-export function NewSalePanel({ products, orders }: Props) {
+export function NewSalePanel({ products, orders, onGoToStock }: Props) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [payment, setPayment] = useState<PaymentMethod>("EFECTIVO");
   const [deliveryFee, setDeliveryFee] = useState(String(DEFAULT_DELIVERY_FEE));
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("delivery");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [serverError, setServerError] = useState<string>();
@@ -53,7 +55,7 @@ export function NewSalePanel({ products, orders }: Props) {
     const byName = new Map<string, OrderDTO>();
     for (const o of orders) {
       const key = o.customerName.trim().toLowerCase();
-      if (o.address && !byName.has(key)) byName.set(key, o);
+      if (!byName.has(key)) byName.set(key, o);
     }
     return byName;
   }, [orders]);
@@ -68,7 +70,7 @@ export function NewSalePanel({ products, orders }: Props) {
     .map((p) => ({ product: p, quantity: cart[p.id], total: p.price * cart[p.id] }));
   const itemCount = lines.reduce((n, l) => n + l.quantity, 0);
   const subtotal = lines.reduce((sum, l) => sum + l.total, 0);
-  const fee = Math.max(0, Number(deliveryFee) || 0);
+  const fee = deliveryMode === "pickup" ? 0 : Math.max(0, Number(deliveryFee) || 0);
   const total = subtotal + fee;
 
   const payload: OrderInput = {
@@ -76,7 +78,7 @@ export function NewSalePanel({ products, orders }: Props) {
     customerPhone: form.customerPhone,
     paymentMethod: payment,
     deliveryFee: fee,
-    address: {
+    address: deliveryMode === "pickup" ? null : {
       street: form.street,
       streetNumber: form.streetNumber,
       apartment: form.apartment,
@@ -102,14 +104,14 @@ export function NewSalePanel({ products, orders }: Props) {
       const next = { ...f, [key]: value };
       const known = key === "customerName" ? customers.get(value.trim().toLowerCase()) : undefined;
       const untouched = !f.customerPhone && !f.street && !f.streetNumber && !f.apartment && !f.city;
-      if (!known?.address || !untouched) return next;
+      if (!known || !untouched) return next;
       return {
         ...next,
         customerPhone: known.customerPhone ?? "",
-        street: known.address.street,
-        streetNumber: known.address.streetNumber,
-        apartment: known.address.apartment ?? "",
-        city: known.address.city ?? "",
+        street: known.address?.street ?? "",
+        streetNumber: known.address?.streetNumber ?? "",
+        apartment: known.address?.apartment ?? "",
+        city: known.address?.city ?? "",
       };
     });
 
@@ -117,6 +119,7 @@ export function NewSalePanel({ products, orders }: Props) {
     setCart({});
     setForm(EMPTY_FORM);
     setDeliveryFee(String(DEFAULT_DELIVERY_FEE));
+    setDeliveryMode("delivery");
     setPayment("EFECTIVO");
     setAttempted(false);
     setServerError(undefined);
@@ -187,9 +190,15 @@ export function NewSalePanel({ products, orders }: Props) {
               icon={UtensilsCrossed}
               title="No hay productos para mostrar"
               description={menu.length === 0 ? "Carga productos en la sección Stock." : "Prueba con otra búsqueda o categoría."}
+              action={menu.length === 0 && onGoToStock ? (
+                <button type="button" className="btn-primary" onClick={onGoToStock}>
+                  Ir a Stock
+                  <ArrowRight aria-hidden="true" className="h-4 w-4" />
+                </button>
+              ) : undefined}
             />
           ) : (
-            <ul className="grid gap-3 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]">
               {visible.map((p) => (
                 <ProductCard key={p.id} product={p} quantity={cart[p.id] ?? 0} onChange={(n) => setQty(p, n)} />
               ))}
@@ -208,6 +217,8 @@ export function NewSalePanel({ products, orders }: Props) {
           onPayment={setPayment}
           deliveryFee={deliveryFee}
           onDeliveryFee={setDeliveryFee}
+          deliveryMode={deliveryMode}
+          onDeliveryMode={setDeliveryMode}
           subtotal={subtotal}
           fee={fee}
           total={total}
@@ -221,7 +232,7 @@ export function NewSalePanel({ products, orders }: Props) {
       </div>
 
       {sheetOpen && (
-        <div className="fixed inset-0 z-[35] bg-brown/60 xl:hidden" onClick={() => setSheetOpen(false)} aria-hidden="true" />
+        <div className="fixed inset-0 z-[35] bg-bg/80 xl:hidden" onClick={() => setSheetOpen(false)} aria-hidden="true" />
       )}
 
       {/* Deja libre el fondo para que la barra flotante no tape la última fila */}
@@ -258,16 +269,15 @@ function ProductCard({
   onChange: (quantity: number) => void;
 }) {
   const Icon = productIcon(product.category);
-  const madeToOrder = isMadeToOrder(product);
-  const soldOut = !madeToOrder && product.stock <= 0;
-  const low = !madeToOrder && !soldOut && product.stock <= product.minStock;
+  const soldOut = product.stock <= 0;
+  const low = !soldOut && product.stock <= product.minStock;
   const canAdd = !soldOut && quantity < saleLimitOf(product);
 
   return (
     <li
       className={cn(
-        "card flex items-center gap-3 p-3 transition sm:flex-col sm:items-stretch",
-        quantity > 0 && "border-primary",
+        "card flex min-w-0 flex-wrap items-center gap-3 p-3 transition min-[380px]:flex-nowrap sm:flex-col sm:items-stretch",
+        quantity > 0 && "border-fg/40",
         soldOut && "opacity-60",
       )}
     >
@@ -284,9 +294,7 @@ function ProductCard({
           <p className="font-bold leading-tight sm:line-clamp-2">{product.name}</p>
           <p className="text-lg font-extrabold tabular-nums">{formatCurrency(product.price)}</p>
           <p className={cn("text-xs font-semibold", soldOut || low ? "text-danger" : "text-fg/70")}>
-            {madeToOrder
-              ? "A pedido"
-              : soldOut
+            {soldOut
                 ? "Agotado"
                 : low
                   ? `Quedan ${product.stock}`
@@ -300,7 +308,7 @@ function ProductCard({
           type="button"
           disabled={!canAdd}
           onClick={() => onChange(1)}
-          className="btn-primary shrink-0 px-3 sm:w-full"
+          className="btn-secondary shrink-0 px-3 sm:w-full"
           aria-label={`Agregar ${product.name}`}
         >
           <Plus aria-hidden="true" className="h-5 w-5" />
@@ -313,7 +321,7 @@ function ProductCard({
           onDecrement={() => onChange(quantity - 1)}
           onIncrement={() => onChange(quantity + 1)}
           disableIncrement={!canAdd}
-          className="shrink-0 sm:w-full sm:justify-between"
+          className="w-full shrink-0 justify-between min-[380px]:w-auto sm:w-full"
         />
       )}
     </li>

@@ -13,20 +13,13 @@ export function productIcon(category: string | null): LucideIcon {
   return UtensilsCrossed;
 }
 
-export type StockLevel = "inactive" | "recipe" | "out" | "low" | "ok";
+export type StockLevel = "inactive" | "out" | "low" | "ok";
 
-// Un producto con receta se elabora a pedido: no lleva stock de producto terminado,
-// descuenta insumos al venderse.
-export const isMadeToOrder = (p: ProductDTO) => p.recipeId !== null;
-
-// Tope de unidades por línea de venta (coincide con el máximo que valida el pedido).
-const MADE_TO_ORDER_LIMIT = 999;
-
-export const saleLimitOf = (p: ProductDTO) => (isMadeToOrder(p) ? MADE_TO_ORDER_LIMIT : p.stock);
+// Todos los productos, con o sin receta, se venden contra su stock de producto terminado.
+export const saleLimitOf = (p: ProductDTO) => p.stock;
 
 export function getStockLevel(p: ProductDTO): StockLevel {
   if (!p.isActive) return "inactive";
-  if (isMadeToOrder(p)) return "recipe";
   if (p.stock <= 0) return "out";
   if (p.stock <= p.minStock) return "low";
   return "ok";
@@ -36,8 +29,7 @@ export const isLowStock = (p: ProductDTO) => ["low", "out"].includes(getStockLev
 
 const LEVEL_UI: Record<Exclude<StockLevel, "ok">, { label: string; className: string }> = {
   inactive: { label: "Inactivo", className: "border border-fg/50 text-fg/70" },
-  recipe: { label: "A pedido", className: "border border-fg/50 text-fg/70" },
-  out: { label: "Agotado", className: "bg-fg text-on-primary" },
+  out: { label: "Agotado", className: "bg-fg text-bg" },
   low: { label: "Stock bajo", className: "bg-amber text-brown" },
 };
 

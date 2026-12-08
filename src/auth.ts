@@ -1,7 +1,7 @@
 import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import bcrypt from "bcryptjs";
 import { authConfig } from "./auth.config";
+import { verifyPassword } from "@/lib/passwords";
 import { prisma } from "@/lib/prisma";
 import { loginSchema } from "@/lib/validations";
 
@@ -36,21 +36,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const user = await prisma.user.findUnique({
           where: { email: parsed.data.username },
-          include: { role: true },
         });
         if (!user) throw new UserNotFoundError();
         if (!user.isActive) throw new UserInactiveError();
         if (!user.passwordHash) throw new WrongPasswordError();
 
-        const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
+        const valid = await verifyPassword(parsed.data.password, user.passwordHash);
         if (!valid) throw new WrongPasswordError();
 
         return {
           id: user.id,
           name: user.name,
           email: user.email,
-          role: user.role.name,
-          permissions: user.role.permissions,
+          passwordVersion: user.passwordVersion,
         };
       },
     }),

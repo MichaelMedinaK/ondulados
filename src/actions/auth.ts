@@ -2,11 +2,12 @@
 
 import { AuthError } from "next-auth";
 import { LOGIN_ERROR_CODES, signIn, signOut } from "@/auth";
+import { getCurrentAccess } from "@/lib/authz";
 import { prisma } from "@/lib/prisma";
-import { hashPassword } from "@/lib/passwords";
+import { updatePassword, verifyPassword } from "@/lib/passwords";
 import { generateResetToken, hashToken, RESET_TOKEN_TTL_MS } from "@/lib/tokens";
 import { sendPasswordResetEmail } from "@/lib/mail";
-import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from "@/lib/validations";
+import { changePasswordSchema, forgotPasswordSchema, loginSchema, resetPasswordSchema } from "@/lib/validations";
 
 export type FormState =
   | {
@@ -81,20 +82,50 @@ export async function resetPasswordAction(_prev: FormState, formData: FormData):
 
   const record = await prisma.passwordResetToken.findUnique({
     where: { tokenHash: hashToken(parsed.data.token) },
+    include: { user: { select: { passwordVersion: true } } },
   });
-  if (!record || record.expiresAt < new Date()) {
-    return { message: "El enlace es inválido o expiró. Solicita uno nuevo." };
-  }
+  const invalidLink = { message: "El enlace es inválido o expiró. Solicita uno nuevo." };
+  if (!record || record.expiresAt <= new Date()) return invalidLink;
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: record.userId },
-      data: { passwordHash: await hashPassword(parsed.data.password) },
-    }),
-    prisma.passwordResetToken.deleteMany({ where: { userId: record.userId } }),
-  ]);
+  const updated = await updatePassword(
+    {
+      id: record.userId,
+      isActive: true,
+      passwordVersion: record.user.passwordVersion,
+      passwordResetTokens: { some: { id: record.id } },
+    },
+    parsed.data.password,
+  );
+  if (!updated) return invalidLink;
 
   return { ok: true, message: "Contraseña actualizada. Ya puedes iniciar sesión." };
+}
+
+export async function changePasswordAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const access = await getCurrentAccess();
+  if (!access.ok) return { message: access.error };
+
+  const parsed = changePasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: parsed.error.flatten().fieldErrors };
+
+  const user = await prisma.user.findUnique({
+    where: { id: access.user.id },
+    select: { passwordHash: true, passwordVersion: true, isActive: true },
+  });
+  if (!user?.isActive || user.passwordVersion !== access.user.passwordVersion) {
+    return { message: "Tu sesión ya no está vigente. Vuelve a iniciar sesión." };
+  }
+  if (!user.passwordHash || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
+    return { fieldErrors: { currentPassword: ["La contraseña actual es incorrecta."] } };
+  }
+
+  const updated = await updatePassword(
+    { id: access.user.id, isActive: true, passwordVersion: user.passwordVersion },
+    parsed.data.password,
+  );
+  if (!updated) return { message: "Tu sesión ya no está vigente. Vuelve a iniciar sesión." };
+
+  await signOut({ redirectTo: "/login?contrasena=actualizada" });
 }
 
 export async function logoutAction() {

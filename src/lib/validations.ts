@@ -37,9 +37,9 @@ const username = z
 const password = z
   .string()
   .min(8, "Mínimo 8 caracteres.")
-  .max(72, "Máximo 72 caracteres.")
   .regex(/[A-Za-z]/, "Debe incluir al menos una letra.")
-  .regex(/\d/, "Debe incluir al menos un número.");
+  .regex(/\d/, "Debe incluir al menos un número.")
+  .refine((value) => new TextEncoder().encode(value).length <= 72, "Máximo 72 bytes; algunos caracteres ocupan más de un byte.");
 
 export const loginSchema = z.object({
   username: z.string().trim().toLowerCase().min(1).max(254),
@@ -66,16 +66,45 @@ export const setUserActiveSchema = z.object({ userId: z.string().min(1), isActiv
 
 export const forgotPasswordSchema = z.object({ email });
 
-export const resetPasswordSchema = z
-  .object({
-    token: z.string().min(1),
-    password,
-    confirmPassword: z.string(),
-  })
-  .refine((d) => d.password === d.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "Las contraseñas no coinciden.",
-  });
+const newPasswordSchema = z.object({ password, confirmPassword: z.string() });
+const passwordsMatch = ({ password, confirmPassword }: z.infer<typeof newPasswordSchema>) =>
+  password === confirmPassword;
+const confirmationError = {
+  path: ["confirmPassword"],
+  message: "Las contraseñas no coinciden.",
+};
+
+export const resetUserPasswordSchema = newPasswordSchema.refine(passwordsMatch, confirmationError);
+
+export const changePasswordSchema = newPasswordSchema
+  .extend({ currentPassword: z.string().min(1, "Ingresa tu contraseña actual.").max(72) })
+  .refine(passwordsMatch, confirmationError);
+
+export const resetPasswordSchema = newPasswordSchema
+  .extend({ token: z.string().min(1) })
+  .refine(passwordsMatch, confirmationError);
+
+const recipeItemsSchema = z
+  .array(
+    z.object({
+      ingredientId: z.string().min(1),
+      quantity: z.coerce
+        .number()
+        .positive("Las cantidades deben ser mayores a 0.")
+        .max(10_000_000),
+    }),
+  )
+  .max(100, "Demasiados renglones en la receta.")
+  .refine(
+    (items) => new Set(items.map((i) => i.ingredientId)).size === items.length,
+    "Hay insumos repetidos en la receta.",
+  );
+
+const recipeYieldSchema = z.coerce
+  .number()
+  .int("El rinde debe ser entero.")
+  .min(1, "El rinde debe ser al menos 1.")
+  .max(100_000);
 
 export const productSchema = z.object({
   id: z.string().min(1).optional(),
@@ -86,6 +115,10 @@ export const productSchema = z.object({
   price: z.coerce.number().min(0, "El precio no puede ser negativo.").max(100_000_000),
   isActive: z.boolean(),
   autoPrice: z.boolean(),
+  // null quita la receta; si se omite, la receta existente no se toca.
+  recipe: z
+    .object({ yieldQty: recipeYieldSchema, baseRecipeId: nullableId, items: recipeItemsSchema })
+    .nullish(),
 });
 
 export const setMinStockSchema = z.object({
@@ -128,28 +161,10 @@ export const adjustIngredientStockSchema = z.object({
 export const recipeSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(2, "Ingresa el nombre de la receta.").max(120),
-  yieldQty: z.coerce
-    .number()
-    .int("El rinde debe ser entero.")
-    .min(1, "El rinde debe ser al menos 1.")
-    .max(100_000),
+  yieldQty: recipeYieldSchema,
   baseRecipeId: nullableId,
   productId: nullableId,
-  items: z
-    .array(
-      z.object({
-        ingredientId: z.string().min(1),
-        quantity: z.coerce
-          .number()
-          .positive("Las cantidades deben ser mayores a 0.")
-          .max(10_000_000),
-      }),
-    )
-    .max(100, "Demasiados renglones en la receta.")
-    .refine(
-      (items) => new Set(items.map((i) => i.ingredientId)).size === items.length,
-      "Hay insumos repetidos en la receta.",
-    ),
+  items: recipeItemsSchema,
 });
 
 export const pricingSettingsSchema = z.object({
@@ -170,13 +185,14 @@ export const orderSchema = z.object({
   customerPhone: optionalText(30),
   paymentMethod: z.enum(PAYMENT_METHODS, { message: "Selecciona un método de pago." }),
   deliveryFee: z.coerce.number().min(0, "El envío no puede ser negativo.").max(10_000_000),
+  // null identifica retiro en local; las entregas siguen exigiendo calle y número.
   address: z.object({
     street: z.string().trim().min(2, "Ingresa la calle.").max(120),
     streetNumber: z.string().trim().min(1, "Ingresa la numeración.").max(20),
     apartment: optionalText(30),
     city: optionalText(80),
     notes: optionalText(300),
-  }),
+  }).nullable(),
   items: z
     .array(
       z.object({
@@ -185,6 +201,9 @@ export const orderSchema = z.object({
       }),
     )
     .min(1, "Agrega al menos un producto."),
+}).refine(({ address, deliveryFee }) => address !== null || deliveryFee === 0, {
+  path: ["deliveryFee"],
+  message: "El retiro en local no tiene costo de envío.",
 });
 
 export type CreateUserInput = z.input<typeof createUserSchema>;

@@ -3,10 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { authorizeAdmin } from "@/lib/authz";
-import { hashPassword } from "@/lib/passwords";
+import { hashPassword, updatePassword } from "@/lib/passwords";
+import type { FormState } from "@/actions/auth";
 import {
   changeUserRoleSchema,
   createUserSchema,
+  resetUserPasswordSchema,
   setUserActiveSchema,
   type CreateUserInput,
 } from "@/lib/validations";
@@ -82,4 +84,24 @@ export async function setUserActive(input: { userId: string; isActive: boolean }
 
   revalidatePath(USERS_PATH);
   return { ok: true };
+}
+
+export async function resetUserPasswordAction(
+  userId: string,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const authz = await authorizeAdmin();
+  if (!authz.ok) return { message: authz.error };
+
+  if (userId === authz.user.id) return { message: "Cambia tu propia contraseña desde Mi contraseña." };
+  if (typeof userId !== "string" || !userId) return { message: "Selecciona un usuario válido." };
+
+  const parsed = resetUserPasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: parsed.error.flatten().fieldErrors };
+
+  const updated = await updatePassword({ id: userId }, parsed.data.password);
+  if (!updated) return { message: "El usuario no existe." };
+
+  return { ok: true, message: "Contraseña restablecida. El usuario deberá volver a iniciar sesión." };
 }

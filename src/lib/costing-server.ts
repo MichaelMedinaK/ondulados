@@ -25,6 +25,55 @@ export const RECIPE_INCLUDE = {
 
 type RecipeWithItems = Prisma.RecipeGetPayload<{ include: typeof RECIPE_INCLUDE }>;
 
+export class BusinessError extends Error {}
+
+export interface RecipeWrite {
+  id?: string;
+  name: string;
+  yieldQty: number;
+  baseRecipeId: string | null;
+  productId: string | null;
+  items: { ingredientId: string; quantity: number }[];
+}
+
+/** Crea o actualiza una receta con sus renglones; debe correr dentro de una transacción. */
+export async function writeRecipe(tx: Prisma.TransactionClient, input: RecipeWrite) {
+  const { id, items, baseRecipeId, productId, ...data } = input;
+
+  if (!baseRecipeId && items.length === 0) {
+    throw new BusinessError("Agrega al menos un insumo o elige una receta base.");
+  }
+  if (baseRecipeId && !productId) {
+    throw new BusinessError("Una receta base no puede heredar de otra.");
+  }
+
+  if (baseRecipeId) {
+    if (baseRecipeId === id) throw new BusinessError("Una receta no puede ser su propia base.");
+    const base = await tx.recipe.findUnique({
+      where: { id: baseRecipeId },
+      select: { baseRecipeId: true },
+    });
+    if (!base) throw new BusinessError("La receta base seleccionada no existe.");
+    if (base.baseRecipeId) throw new BusinessError("La receta base no puede heredar de otra.");
+  }
+
+  const recipe = id
+    ? await tx.recipe.update({ where: { id }, data: { ...data, baseRecipeId, productId } })
+    : await tx.recipe.create({ data: { ...data, baseRecipeId, productId } });
+
+  await tx.recipeItem.deleteMany({ where: { recipeId: recipe.id } });
+  if (items.length > 0) {
+    await tx.recipeItem.createMany({
+      data: items.map((i) => ({
+        recipeId: recipe.id,
+        ingredientId: i.ingredientId,
+        quantity: new Prisma.Decimal(i.quantity),
+      })),
+    });
+  }
+  return recipe;
+}
+
 export async function loadIngredientCosts(db: Db = prisma) {
   const rows = await db.ingredient.findMany();
   return new Map<string, IngredientCost>(

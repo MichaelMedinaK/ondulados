@@ -63,13 +63,14 @@ model Role {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String    @unique
-  emailVerified DateTime?
-  image         String?
-  passwordHash  String? // null para usuarios creados vía OAuth
-  isActive      Boolean   @default(true)
+  id              String    @id @default(cuid())
+  name            String?
+  email           String    @unique
+  emailVerified   DateTime?
+  image           String?
+  passwordHash    String? // null para usuarios creados vía OAuth
+  passwordVersion Int       @default(0)
+  isActive        Boolean   @default(true)
 
   roleId String
   role   Role   @relation(fields: [roleId], references: [id], onDelete: Restrict)

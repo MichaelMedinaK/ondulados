@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Boxes, ChefHat, ClipboardList, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart, Users } from "lucide-react";
+import { BookOpen, Boxes, ChefHat, ClipboardList, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -96,15 +96,28 @@ export function DashboardShell({
         {/* Barra lateral persistente y colapsable (escritorio) */}
         <aside
           className={cn(
-            "sticky top-0 hidden h-dvh shrink-0 flex-col border-r-2 border-fg/25 bg-surface p-3 transition-[width] duration-200 md:flex",
+            "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-border/10 bg-surface p-3 transition-[width] duration-200 md:flex",
             collapsed ? "w-20" : "w-64",
           )}
         >
-          <h1 className="mb-4 flex justify-center">
-            <Logo variant="circular" className={collapsed ? "w-12" : "w-28"} />
-          </h1>
+          <div className={cn("mb-5 flex items-center gap-2", collapsed ? "flex-col" : "justify-between")}>
+            <h1>
+              <Logo variant="circular" className={collapsed ? "w-11" : "w-16"} />
+            </h1>
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              aria-expanded={!collapsed}
+              aria-controls="desktop-sections"
+              aria-label={collapsed ? "Expandir barra lateral" : "Contraer barra lateral"}
+              title={collapsed ? "Expandir barra lateral" : "Contraer barra lateral"}
+              className="btn-icon text-muted hover:bg-fg/5 hover:text-fg"
+            >
+              {collapsed ? <PanelLeftOpen aria-hidden="true" className="h-4 w-4" /> : <PanelLeftClose aria-hidden="true" className="h-4 w-4" />}
+            </button>
+          </div>
 
-          <nav aria-label="Secciones" className="flex-1 space-y-1.5">
+          <nav id="desktop-sections" aria-label="Secciones" className="min-h-0 flex-1 space-y-1 overflow-y-auto">
             {tabs.map((t) => {
               const badge = badgeFor(t.id);
               const isActive = active === t.id;
@@ -118,7 +131,7 @@ export function DashboardShell({
                   className={cn(
                     "relative flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]",
                     collapsed && "justify-center",
-                    isActive ? "bg-amber text-brown" : "text-fg/80 hover:bg-fg/10",
+                    isActive ? "bg-amber/10 text-amber" : "text-muted hover:bg-fg/5 hover:text-fg",
                   )}
                 >
                   <t.icon aria-hidden="true" className="h-5 w-5 shrink-0" />
@@ -137,34 +150,29 @@ export function DashboardShell({
                 </button>
               );
             })}
-            {user.role === "ADMIN" && (
-              <Link
-                href="/admin/usuarios"
-                aria-label={collapsed ? "Usuarios" : undefined}
-                title={collapsed ? "Usuarios" : undefined}
-                className={cn(
-                  "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold text-fg/80 transition hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]",
-                  collapsed && "justify-center",
-                )}
-              >
-                <Users aria-hidden="true" className="h-5 w-5 shrink-0" />
-                {!collapsed && <span className="flex-1">Usuarios</span>}
-              </Link>
-            )}
           </nav>
 
-          <div className="space-y-2 border-t-2 border-fg/25 pt-3">
+          <div className="shrink-0 space-y-1 border-t border-border/10 pt-3">
             {!collapsed && (
               <div className="px-1 text-sm">
                 <p className="truncate font-bold">{user.name}</p>
-                <p className="text-xs font-semibold text-fg/70">{user.role}</p>
+                <p className="text-xs font-medium text-muted">{user.role}</p>
               </div>
             )}
-            <ThemeToggle iconOnly={collapsed} className="w-full" />
+            <ThemeToggle iconOnly={collapsed} className={cn("w-full", !collapsed && "justify-start px-3")} />
+            <Link
+              href="/cuenta/contrasena"
+              className={cn("btn-ghost w-full text-muted", collapsed ? "px-0" : "justify-start px-3")}
+              aria-label="Mi contraseña"
+              title="Mi contraseña"
+            >
+              <KeyRound aria-hidden="true" className="h-5 w-5" />
+              {!collapsed && "Mi contraseña"}
+            </Link>
             <form action={logoutAction}>
               <button
                 type="submit"
-                className={cn("btn-ghost w-full", collapsed && "px-0")}
+                className={cn("btn-ghost w-full text-muted", collapsed ? "px-0" : "justify-start px-3")}
                 aria-label="Cerrar sesión"
                 title="Cerrar sesión"
               >
@@ -172,27 +180,11 @@ export function DashboardShell({
                 {!collapsed && "Cerrar sesión"}
               </button>
             </form>
-            <button
-              type="button"
-              onClick={toggleSidebar}
-              aria-expanded={!collapsed}
-              aria-label={collapsed ? "Expandir barra lateral" : "Contraer barra lateral"}
-              className={cn("btn-ghost w-full", collapsed && "px-0")}
-            >
-              {collapsed ? (
-                <PanelLeftOpen aria-hidden="true" className="h-5 w-5" />
-              ) : (
-                <>
-                  <PanelLeftClose aria-hidden="true" className="h-5 w-5" />
-                  Contraer
-                </>
-              )}
-            </button>
           </div>
         </aside>
 
         {/* Cabecera (móvil) */}
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b-2 border-fg/25 bg-bg px-4 py-2 md:hidden">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border/10 bg-surface px-4 py-2 md:hidden">
           <div className="flex min-w-0 items-center gap-3">
             <h1>
               <Logo variant="circular" className="w-11" />
@@ -204,13 +196,16 @@ export function DashboardShell({
           </div>
           <div className="flex shrink-0 gap-2">
             <ThemeToggle iconOnly />
-            {user.role === "ADMIN" && (
-              <Link href="/admin/usuarios" className="btn-icon border-2 border-fg/40 hover:bg-fg/10" aria-label="Usuarios">
-                <Users aria-hidden="true" className="h-5 w-5" />
-              </Link>
-            )}
+            <Link
+              href="/cuenta/contrasena"
+              className="btn-icon text-muted hover:bg-fg/10"
+              aria-label="Mi contraseña"
+              title="Mi contraseña"
+            >
+              <KeyRound aria-hidden="true" className="h-5 w-5" />
+            </Link>
             <form action={logoutAction}>
-              <button type="submit" className="btn-icon border-2 border-fg/40 hover:bg-fg/10" aria-label="Cerrar sesión">
+              <button type="submit" className="btn-icon text-muted hover:bg-fg/10" aria-label="Cerrar sesión">
                 <LogOut aria-hidden="true" className="h-5 w-5" />
               </button>
             </form>
@@ -218,11 +213,17 @@ export function DashboardShell({
         </header>
 
         <main className="min-w-0 flex-1">
-          <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 pb-32 md:space-y-6 md:p-8 md:pb-8">
+          <div className="mx-auto w-full max-w-[1600px] space-y-4 p-4 pb-32 md:p-6 md:pb-6">
             <KpiBar stats={stats} lowStockCount={canReadStock ? lowStockCount : null} />
 
             {active === "catalog" && (
-              <CatalogPanel products={products} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
+              <CatalogPanel
+                products={products}
+                ingredients={ingredients}
+                recipes={recipes}
+                rules={pricingRules}
+                canWrite={hasPermission(permissions, "STOCK_WRITE")}
+              />
             )}
             {active === "stock" && (
               <StockPanel products={products} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
@@ -236,7 +237,7 @@ export function DashboardShell({
                 canWrite={hasPermission(permissions, "STOCK_WRITE")}
               />
             )}
-            {active === "sale" && <NewSalePanel products={products} orders={orders} />}
+            {active === "sale" && <NewSalePanel products={products} orders={orders} onGoToStock={canReadStock ? () => setActive("stock") : undefined} />}
             {active === "orders" && (
               <OrdersPanel orders={orders} canUpdate={hasPermission(permissions, "ORDER_UPDATE_STATUS")} />
             )}
@@ -254,7 +255,7 @@ export function DashboardShell({
         {tabs.length > 0 && (
           <nav
             aria-label="Secciones"
-            className="fixed inset-x-0 bottom-0 z-30 grid border-t-2 border-fg/25 bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
+            className="fixed inset-x-0 bottom-0 z-30 grid border-t border-border/10 bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
             style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
           >
             {tabs.map((t) => {
@@ -270,7 +271,7 @@ export function DashboardShell({
                   <span
                     className={cn(
                       "relative flex h-8 w-16 items-center justify-center rounded-full transition",
-                      isActive ? "bg-amber text-brown" : "text-fg/80",
+                      isActive ? "bg-amber/10 text-amber" : "text-muted",
                     )}
                   >
                     <t.icon aria-hidden="true" className="h-5 w-5" />

@@ -4,17 +4,21 @@ import { BookOpen, Pencil, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 import { formatCurrency } from "@/lib/format";
-import type { ProductDTO } from "@/types";
+import type { IngredientDTO, ProductDTO, RecipeDTO } from "@/types";
+import type { PricingRules } from "@/lib/costing";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { productIcon } from "./product-ui";
 import { ProductFormSheet } from "./ProductFormSheet";
 
 interface Props {
   products: ProductDTO[];
+  ingredients: IngredientDTO[];
+  recipes: RecipeDTO[];
+  rules: PricingRules;
   canWrite: boolean;
 }
 
-export function CatalogPanel({ products, canWrite }: Props) {
+export function CatalogPanel({ products, ingredients, recipes, rules, canWrite }: Props) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ProductDTO | "new" | null>(null);
 
@@ -62,6 +66,12 @@ export function CatalogPanel({ products, canWrite }: Props) {
           icon={BookOpen}
           title="No hay productos para mostrar"
           description={products.length === 0 ? "Crea el primer producto del catálogo para empezar." : "Prueba con otra búsqueda."}
+          action={products.length === 0 && canWrite ? (
+            <button type="button" className="btn-primary" onClick={() => setEditing("new")}>
+              <Plus aria-hidden="true" className="h-4 w-4" />
+              Cargar producto
+            </button>
+          ) : undefined}
         />
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
@@ -88,7 +98,7 @@ export function CatalogPanel({ products, canWrite }: Props) {
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                   {!p.isActive && <span className="badge border border-fg/50 text-fg/70">No disponible</span>}
-                  {p.recipeId !== null && <span className="badge border border-fg/50 text-fg/70">A pedido (receta)</span>}
+                  {p.recipeId !== null && <span className="badge border border-fg/50 text-fg/70">Con receta</span>}
                   {p.autoPrice && <span className="badge border border-fg/50 text-fg/70">Precio automático</span>}
                 </div>
                 {canWrite && (
@@ -103,7 +113,14 @@ export function CatalogPanel({ products, canWrite }: Props) {
         </ul>
       )}
 
-      <ProductFormSheet target={editing} categories={categories} onClose={() => setEditing(null)} />
+      <ProductFormSheet
+        target={editing}
+        categories={categories}
+        ingredients={ingredients}
+        recipes={recipes}
+        rules={rules}
+        onClose={() => setEditing(null)}
+      />
     </section>
   );
 }

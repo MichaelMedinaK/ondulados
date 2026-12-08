@@ -67,7 +67,7 @@ export function CostingPanel({ ingredients, recipes, products, rules, canWrite }
           canWrite={canWrite}
         />
       )}
-      {section === "rules" && <PricingRulesForm rules={rules} canWrite={canWrite} />}
+      {section === "rules" && <PricingRulesForm rules={rules} canWrite={false} />}
     </section>
   );
 }

@@ -58,7 +58,7 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
     !isActive || minutes === null
       ? "bg-fg/10 text-fg"
       : minutes >= ORDER_LATE_MINUTES
-        ? "bg-fg text-on-primary"
+        ? "bg-fg text-bg"
         : minutes >= ORDER_WARN_MINUTES
           ? "bg-amber text-brown"
           : "bg-fg/10 text-fg";
@@ -87,7 +87,7 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
         ))}
       </ul>
 
-      {address && (
+      {address ? (
         <div className="space-y-1 rounded-lg border-2 border-fg/15 px-3 py-2 text-sm">
           <p className="flex items-start gap-2 font-semibold">
             <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
@@ -104,7 +104,20 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
             </p>
           )}
           {o.customerPhone && (
-            <a href={`tel:${o.customerPhone}`} className="flex min-h-11 items-center gap-2 font-semibold text-primary underline underline-offset-2">
+            <a href={`tel:${o.customerPhone}`} className="flex min-h-11 items-center gap-2 font-semibold text-fg underline underline-offset-2">
+              <Phone aria-hidden="true" className="h-4 w-4 shrink-0" />
+              {o.customerPhone}
+            </a>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-1 rounded-lg border border-border/10 px-3 py-2 text-sm">
+          <p className="flex items-center gap-2 font-semibold">
+            <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
+            Retiro en local
+          </p>
+          {o.customerPhone && (
+            <a href={`tel:${o.customerPhone}`} className="flex min-h-11 items-center gap-2 font-semibold underline underline-offset-2">
               <Phone aria-hidden="true" className="h-4 w-4 shrink-0" />
               {o.customerPhone}
             </a>

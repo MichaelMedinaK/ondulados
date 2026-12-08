@@ -7,10 +7,10 @@ import type { DashboardStats } from "@/types";
 type Tone = "success" | "warning" | "danger" | "neutral";
 
 const TONE: Record<Tone, string> = {
-  success: "bg-primary text-on-primary",
-  warning: "bg-amber text-brown",
-  danger: "bg-fg text-on-primary",
-  neutral: "bg-fg/10 text-fg",
+  success: "bg-fg/5 text-muted",
+  warning: "bg-amber/10 text-amber",
+  danger: "bg-danger/10 text-danger",
+  neutral: "bg-fg/5 text-muted",
 };
 
 interface KpiCardProps {
@@ -24,14 +24,14 @@ interface KpiCardProps {
 
 function KpiCard({ icon: Icon, label, value, hint, tone, className }: KpiCardProps) {
   return (
-    <div className={cn("card flex flex-col gap-1 p-3 lg:flex-row lg:items-center lg:gap-4 lg:p-4", className)}>
-      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl lg:h-12 lg:w-12", TONE[tone])}>
-        <Icon aria-hidden="true" className="h-5 w-5 lg:h-6 lg:w-6" />
+    <div className={cn("flex min-w-0 items-center gap-3 rounded-xl border border-border/10 bg-surface p-3", className)}>
+      <span className={cn("hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg min-[380px]:flex", TONE[tone])}>
+        <Icon aria-hidden="true" className="h-4 w-4" />
       </span>
       <div className="min-w-0">
-        <p className="truncate text-xs font-semibold text-fg/70 lg:text-sm">{label}</p>
+        <p className="truncate text-xs font-medium text-muted">{label}</p>
         <p className="truncate text-xl font-extrabold tabular-nums leading-tight xl:text-2xl">{value}</p>
-        {hint && <p className="truncate text-xs text-fg/70">{hint}</p>}
+        {hint && <p className="truncate text-xs text-muted">{hint}</p>}
       </div>
     </div>
   );
@@ -46,7 +46,7 @@ export function KpiBar({ stats, lowStockCount }: KpiBarProps) {
   if (!stats && lowStockCount === null) return null;
 
   return (
-    <section aria-label="Indicadores del día" className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4">
+    <section aria-label="Indicadores del día" className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
       {stats && (
         <>
           <KpiCard
@@ -55,7 +55,7 @@ export function KpiBar({ stats, lowStockCount }: KpiBarProps) {
             value={formatCurrency(stats.salesToday)}
             hint={`${stats.ordersToday} ${stats.ordersToday === 1 ? "pedido" : "pedidos"}`}
             tone="success"
-            className="col-span-2 max-sm:flex-row max-sm:items-center max-sm:gap-3 sm:col-span-1"
+            className="col-span-2 sm:col-span-1"
           />
           <KpiCard
             icon={ClipboardList}

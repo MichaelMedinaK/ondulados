@@ -3,8 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { authorize } from "@/lib/authz";
-import { loadPricingRules, recalcAutoPrices, costOfRecipe, loadIngredientCosts, RECIPE_INCLUDE, TX_OPTIONS } from "@/lib/costing-server";
+import { authorize, authorizeAdmin } from "@/lib/authz";
+import {
+  BusinessError,
+  costOfRecipe,
+  loadIngredientCosts,
+  loadPricingRules,
+  recalcAutoPrices,
+  RECIPE_INCLUDE,
+  TX_OPTIONS,
+  writeRecipe,
+} from "@/lib/costing-server";
 import { suggestPrice } from "@/lib/costing";
 import {
   adjustIngredientStockSchema,
@@ -16,8 +25,6 @@ import {
   type RecipeInput,
 } from "@/lib/validations";
 import type { ActionResult } from "@/types";
-
-class BusinessError extends Error {}
 
 function handle(error: unknown): ActionResult {
   if (error instanceof BusinessError) return { ok: false, error: error.message };
@@ -97,41 +104,9 @@ export async function saveRecipe(input: RecipeInput): Promise<ActionResult> {
 
   const parsed = recipeSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { id, items, baseRecipeId, productId, ...data } = parsed.data;
-
-  if (!baseRecipeId && items.length === 0) {
-    return { ok: false, error: "Agrega al menos un insumo o elige una receta base." };
-  }
-  if (baseRecipeId && !productId) {
-    return { ok: false, error: "Una receta base no puede heredar de otra." };
-  }
-
   try {
     await prisma.$transaction(async (tx) => {
-      if (baseRecipeId) {
-        if (baseRecipeId === id) throw new BusinessError("Una receta no puede ser su propia base.");
-        const base = await tx.recipe.findUnique({
-          where: { id: baseRecipeId },
-          select: { baseRecipeId: true },
-        });
-        if (!base) throw new BusinessError("La receta base seleccionada no existe.");
-        if (base.baseRecipeId) throw new BusinessError("La receta base no puede heredar de otra.");
-      }
-
-      const recipe = id
-        ? await tx.recipe.update({ where: { id }, data: { ...data, baseRecipeId, productId } })
-        : await tx.recipe.create({ data: { ...data, baseRecipeId, productId } });
-
-      await tx.recipeItem.deleteMany({ where: { recipeId: recipe.id } });
-      if (items.length > 0) {
-        await tx.recipeItem.createMany({
-          data: items.map((i) => ({
-            recipeId: recipe.id,
-            ingredientId: i.ingredientId,
-            quantity: new Prisma.Decimal(i.quantity),
-          })),
-        });
-      }
+      await writeRecipe(tx, parsed.data);
 
       // Las variantes que heredan de esta receta también cambian de costo.
       await recalcAutoPrices(tx);
@@ -166,7 +141,7 @@ export async function deleteRecipe(recipeId: string): Promise<ActionResult> {
 }
 
 export async function savePricingSettings(input: PricingSettingsInput): Promise<ActionResult> {
-  const authz = await authorize("STOCK_WRITE");
+  const authz = await authorizeAdmin();
   if (!authz.ok) return authz;
 
   const parsed = pricingSettingsSchema.safeParse(input);
@@ -186,6 +161,7 @@ export async function savePricingSettings(input: PricingSettingsInput): Promise<
     await recalcAutoPrices(tx);
   }, TX_OPTIONS);
 
+  revalidatePath("/admin/parametros");
   revalidatePath("/");
   return { ok: true };
 }

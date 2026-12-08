@@ -1,17 +1,16 @@
 "use client";
 
-import { ArrowLeft, UserPlus } from "lucide-react";
-import Link from "next/link";
+import { KeyRound, UserPlus } from "lucide-react";
 import { useState, useTransition } from "react";
 import { changeUserRole, createUser, setUserActive } from "@/actions/users";
 import { cn } from "@/lib/cn";
 import { ROLE_DESCRIPTIONS, ROLE_NAMES, type RoleName } from "@/lib/permissions";
 import type { ActionResult, UserDTO } from "@/types";
-import { Logo } from "@/components/brand/Logo";
-import { ThemeToggle } from "@/components/brand/ThemeToggle";
+import { UpdatePasswordForm } from "@/components/auth/UpdatePasswordForm";
 import { PasswordField, TextField } from "@/components/ui/Field";
+import { Sheet } from "@/components/ui/Sheet";
 import { Spinner } from "@/components/ui/Spinner";
-import { ToastProvider, useToast } from "@/components/ui/Toast";
+import { useToast } from "@/components/ui/Toast";
 
 interface Props {
   users: UserDTO[];
@@ -20,10 +19,11 @@ interface Props {
 
 const EMPTY_FORM = { name: "", username: "", password: "", role: "OPERADOR" as RoleName };
 
-function UsersContent({ users, currentUserId }: Props) {
+export function UsersPanel({ users, currentUserId }: Props) {
   const toast = useToast();
   const [pending, startTransition] = useTransition();
   const [form, setForm] = useState(EMPTY_FORM);
+  const [resetting, setResetting] = useState<UserDTO | null>(null);
 
   const run = (task: () => Promise<ActionResult>, successMessage: string, onSuccess?: () => void) =>
     startTransition(async () => {
@@ -42,25 +42,14 @@ function UsersContent({ users, currentUserId }: Props) {
     setForm((f) => ({ ...f, [field]: e.target.value }));
 
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-8">
-      <header className="flex items-center justify-between gap-3">
-        <Link href="/" className="btn-secondary">
-          <ArrowLeft aria-hidden="true" className="h-5 w-5" />
-          Volver al panel
-        </Link>
-        <div className="flex items-center gap-3">
-          <ThemeToggle iconOnly />
-          <Logo variant="circular" className="w-12" />
-        </div>
-      </header>
-
-      <h1 className="text-2xl font-extrabold">Usuarios</h1>
+    <div className="space-y-6">
+      <h2 className="text-2xl font-extrabold">Usuarios</h2>
 
       <section aria-labelledby="new-user-title" className="card">
-        <h2 id="new-user-title" className="mb-4 flex items-center gap-2 text-lg font-extrabold">
+        <h3 id="new-user-title" className="mb-4 flex items-center gap-2 text-lg font-extrabold">
           <UserPlus aria-hidden="true" className="h-5 w-5" />
           Crear usuario
-        </h2>
+        </h3>
         <form onSubmit={onCreate} className="grid gap-4 sm:grid-cols-2">
           <TextField label="Nombre" autoComplete="off" required value={form.name} onChange={setField("name")} />
           <TextField
@@ -103,7 +92,7 @@ function UsersContent({ users, currentUserId }: Props) {
       </section>
 
       <section aria-labelledby="user-list-title" className="space-y-3">
-        <h2 id="user-list-title" className="text-lg font-extrabold">Usuarios existentes ({users.length})</h2>
+        <h3 id="user-list-title" className="text-lg font-extrabold">Usuarios existentes ({users.length})</h3>
         <ul className="space-y-3">
           {users.map((user) => {
             const isSelf = user.id === currentUserId;
@@ -124,6 +113,17 @@ function UsersContent({ users, currentUserId }: Props) {
                   {!user.isActive && <p className="text-xs font-bold text-danger">Desactivado</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
+                  {!isSelf && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={pending}
+                      onClick={() => setResetting(user)}
+                    >
+                      <KeyRound aria-hidden="true" className="h-4 w-4" />
+                      Restablecer contraseña
+                    </button>
+                  )}
                   <select
                     aria-label={`Rol de ${user.username}`}
                     className="input w-auto"
@@ -159,14 +159,14 @@ function UsersContent({ users, currentUserId }: Props) {
           })}
         </ul>
       </section>
-    </main>
-  );
-}
-
-export function UsersPanel(props: Props) {
-  return (
-    <ToastProvider>
-      <UsersContent {...props} />
-    </ToastProvider>
+      <Sheet
+        open={resetting !== null}
+        onClose={() => setResetting(null)}
+        title="Restablecer contraseña"
+        description={resetting ? `La cuenta ${resetting.username} deberá volver a iniciar sesión con la nueva contraseña.` : undefined}
+      >
+        {resetting && <UpdatePasswordForm key={resetting.id} userId={resetting.id} />}
+      </Sheet>
+    </div>
   );
 }
