@@ -30,9 +30,6 @@ export const ROLE_DESCRIPTIONS: Record<RoleName, string> = {
   OPERADOR: "Registra ventas y actualiza pedidos; stock solo lectura",
 };
 
-// Rol asignado en el auto-registro (el menos privilegiado con acceso operativo).
-export const DEFAULT_ROLE: RoleName = "OPERADOR";
-
 // Prefijos de ruta restringidos por rol (los no listados solo requieren sesión).
 export const ROLE_ROUTES: Record<string, readonly RoleName[]> = {
   "/admin": ["ADMIN"],

@@ -2,7 +2,7 @@
 
 import { ArrowRight, Minus, Plus } from "lucide-react";
 import { useState, useTransition } from "react";
-import { adjustStock } from "@/actions/stock";
+import { adjustStock, setMinStock } from "@/actions/stock";
 import { cn } from "@/lib/cn";
 import type { ProductDTO } from "@/types";
 import { Sheet } from "@/components/ui/Sheet";
@@ -96,7 +96,47 @@ export function StockAdjustSheet({ product, onClose }: Props) {
           <p role="alert" className="field-error">No puedes descontar más de lo que hay en stock.</p>
         )}
         {error && <p role="alert" className="alert-error">{error}</p>}
+
+        {product && <MinStockForm key={product.id} product={product} />}
       </div>
     </Sheet>
+  );
+}
+
+function MinStockForm({ product }: { product: ProductDTO }) {
+  const [value, setValue] = useState(String(product.minStock));
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+
+  const save = () =>
+    startTransition(async () => {
+      const res = await setMinStock({ productId: product.id, minStock: Number(value) });
+      if (!res.ok) return setError(res.error);
+      setError(undefined);
+      toast.success(`${product.name}: stock mínimo ${Number(value)}.`);
+    });
+
+  return (
+    <section className="space-y-2 border-t-2 border-fg/15 pt-4">
+      <label htmlFor="min-stock" className="label">Stock mínimo (avisa cuando baja de este número)</label>
+      <div className="flex gap-2">
+        <input
+          id="min-stock"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          className="input"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        />
+        <button type="button" className="btn-secondary shrink-0" onClick={save} disabled={pending}>
+          {pending && <Spinner />}
+          Guardar
+        </button>
+      </div>
+      {error && <p role="alert" className="field-error">{error}</p>}
+    </section>
   );
 }

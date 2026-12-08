@@ -9,7 +9,28 @@ import type {
   PricingRulesDTO,
   ProductDTO,
   RecipeDTO,
+  UserDTO,
 } from "@/types";
+
+export async function getUsers(): Promise<UserDTO[]> {
+  const users = await prisma.user.findMany({
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      isActive: true,
+      createdAt: true,
+      role: { select: { name: true } },
+    },
+  });
+  return users.map(({ role, createdAt, email, ...user }) => ({
+    ...user,
+    username: email,
+    role: role.name,
+    createdAt: createdAt.toISOString(),
+  }));
+}
 
 // Inicio del día calendario en la zona horaria del negocio (el servidor suele correr en UTC).
 function startOfTodayIn(timeZone: string) {

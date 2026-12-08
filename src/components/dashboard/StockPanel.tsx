@@ -1,7 +1,7 @@
 "use client";
 
-import { Pencil, Plus, Search, TriangleAlert, Boxes } from "lucide-react";
-import { useMemo, useState, useTransition } from "react";
+import { Boxes, Search, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { useState, useTransition } from "react";
 import { adjustStock } from "@/actions/stock";
 import { cn } from "@/lib/cn";
 import { formatCurrency } from "@/lib/format";
@@ -10,7 +10,6 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { useToast } from "@/components/ui/Toast";
 import { getStockLevel, isLowStock, isMadeToOrder, productIcon, StockBadge } from "./product-ui";
-import { ProductFormSheet } from "./ProductFormSheet";
 import { StockAdjustSheet } from "./StockAdjustSheet";
 
 interface Props {
@@ -21,13 +20,8 @@ interface Props {
 export function StockPanel({ products, canWrite }: Props) {
   const [query, setQuery] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
-  const [editing, setEditing] = useState<ProductDTO | "new" | null>(null);
   const [adjusting, setAdjusting] = useState<ProductDTO | null>(null);
 
-  const categories = useMemo(
-    () => [...new Set(products.map((p) => p.category).filter((c): c is string => !!c))].sort(),
-    [products],
-  );
   const lowCount = products.filter(isLowStock).length;
 
   const q = query.trim().toLowerCase();
@@ -38,14 +32,11 @@ export function StockPanel({ products, canWrite }: Props) {
 
   return (
     <section className="space-y-4" aria-labelledby="stock-title">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
         <h2 id="stock-title" className="text-2xl font-extrabold">Stock</h2>
-        {canWrite && (
-          <button className="btn-primary" onClick={() => setEditing("new")}>
-            <Plus aria-hidden="true" className="h-5 w-5" />
-            Nuevo producto
-          </button>
-        )}
+        <p className="text-sm font-semibold text-fg/70">
+          Cantidades de los productos del catálogo. Para agregar un producto nuevo, créalo en Catálogo.
+        </p>
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -75,7 +66,7 @@ export function StockPanel({ products, canWrite }: Props) {
         <EmptyState
           icon={Boxes}
           title="No hay productos para mostrar"
-          description={products.length === 0 ? "Crea el primer producto para empezar." : "Prueba con otra búsqueda o quita el filtro."}
+          description={products.length === 0 ? "Primero crea productos en Catálogo." : "Prueba con otra búsqueda o quita el filtro."}
         />
       ) : (
         <>
@@ -128,10 +119,12 @@ export function StockPanel({ products, canWrite }: Props) {
                       <td className="px-4 py-3"><StockBadge level={level} /></td>
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
-                          <button className="btn-secondary" onClick={() => setEditing(p)}>
-                            <Pencil aria-hidden="true" className="h-4 w-4" />
-                            Editar
-                          </button>
+                          {!isMadeToOrder(p) && (
+                            <button className="btn-secondary" onClick={() => setAdjusting(p)}>
+                              <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                              Ajustar
+                            </button>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -174,10 +167,10 @@ export function StockPanel({ products, canWrite }: Props) {
                     )}
                     <StockBadge level={level} />
                   </div>
-                  {canWrite && (
-                    <button className="btn-secondary w-full" onClick={() => setEditing(p)}>
-                      <Pencil aria-hidden="true" className="h-4 w-4" />
-                      Editar producto
+                  {canWrite && !isMadeToOrder(p) && (
+                    <button className="btn-secondary w-full" onClick={() => setAdjusting(p)}>
+                      <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                      Ajustar stock y mínimo
                     </button>
                   )}
                 </li>
@@ -187,7 +180,6 @@ export function StockPanel({ products, canWrite }: Props) {
         </>
       )}
 
-      <ProductFormSheet target={editing} categories={categories} onClose={() => setEditing(null)} />
       <StockAdjustSheet product={adjusting} onClose={() => setAdjusting(null)} />
     </section>
   );

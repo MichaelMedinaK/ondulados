@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { INGREDIENT_KINDS, PAYMENT_METHODS } from "./constants";
+import { ROLE_NAMES } from "./permissions";
 
 const optionalText = (max: number) =>
   z
@@ -23,6 +24,15 @@ const email = z
   .email("Correo electrónico inválido.")
   .max(254);
 
+// Identificador de acceso: puede ser un correo o un usuario simple (ej. "administrador").
+const username = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3, "Mínimo 3 caracteres.")
+  .max(254, "Máximo 254 caracteres.")
+  .regex(/^\S+$/, "No puede contener espacios.");
+
 // bcrypt trunca a 72 bytes
 const password = z
   .string()
@@ -32,31 +42,27 @@ const password = z
   .regex(/\d/, "Debe incluir al menos un número.");
 
 export const loginSchema = z.object({
-  email,
+  username: z.string().trim().toLowerCase().min(1).max(254),
   password: z.string().min(1).max(72),
 });
 
 const name = z.string().trim().min(2, "Ingresa tu nombre.").max(80);
 
 // Validación por campo para feedback en tiempo real en los formularios.
-export const authFields = { name, email, password };
+export const authFields = { name, email, username, password };
 
 export const firstError = (schema: z.ZodType, value: unknown) => {
   const result = schema.safeParse(value);
   return result.success ? undefined : result.error.issues[0].message;
 };
 
-export const registerSchema = z
-  .object({
-    name,
-    email,
-    password,
-    confirmPassword: z.string(),
-  })
-  .refine((d) => d.password === d.confirmPassword, {
-    path: ["confirmPassword"],
-    message: "Las contraseñas no coinciden.",
-  });
+const role = z.enum(ROLE_NAMES, { message: "Selecciona un rol." });
+
+export const createUserSchema = z.object({ name, username, password, role });
+
+export const changeUserRoleSchema = z.object({ userId: z.string().min(1), role });
+
+export const setUserActiveSchema = z.object({ userId: z.string().min(1), isActive: z.boolean() });
 
 export const forgotPasswordSchema = z.object({ email });
 
@@ -78,10 +84,13 @@ export const productSchema = z.object({
   category: optionalText(60),
   unit: z.string().trim().min(1, "Ingresa la unidad.").max(10),
   price: z.coerce.number().min(0, "El precio no puede ser negativo.").max(100_000_000),
-  stock: z.coerce.number().int("El stock debe ser entero.").min(0).max(1_000_000),
-  minStock: z.coerce.number().int().min(0).max(1_000_000),
   isActive: z.boolean(),
   autoPrice: z.boolean(),
+});
+
+export const setMinStockSchema = z.object({
+  productId: z.string().min(1),
+  minStock: z.coerce.number().int("El mínimo debe ser entero.").min(0, "El mínimo no puede ser negativo.").max(1_000_000),
 });
 
 export const adjustStockSchema = z.object({
@@ -178,7 +187,9 @@ export const orderSchema = z.object({
     .min(1, "Agrega al menos un producto."),
 });
 
+export type CreateUserInput = z.input<typeof createUserSchema>;
 export type ProductInput = z.input<typeof productSchema>;
+export type SetMinStockInput = z.input<typeof setMinStockSchema>;
 export type OrderInput = z.input<typeof orderSchema>;
 export type IngredientInput = z.input<typeof ingredientSchema>;
 export type RecipeInput = z.input<typeof recipeSchema>;

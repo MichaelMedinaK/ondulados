@@ -4,7 +4,13 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { authorize } from "@/lib/authz";
 import { recalcAutoPrices, TX_OPTIONS } from "@/lib/costing-server";
-import { adjustStockSchema, productSchema, type ProductInput } from "@/lib/validations";
+import {
+  adjustStockSchema,
+  productSchema,
+  setMinStockSchema,
+  type ProductInput,
+  type SetMinStockInput,
+} from "@/lib/validations";
 import type { ActionResult } from "@/types";
 
 export async function saveProduct(input: ProductInput): Promise<ActionResult> {
@@ -14,14 +20,14 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult> {
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
 
-  const { id, stock, ...data } = parsed.data;
+  const { id, ...data } = parsed.data;
 
   try {
     await prisma.$transaction(async (tx) => {
-      // En edición el stock solo cambia con adjustStock.
+      // El catálogo define el producto; las cantidades se cargan después en Stock.
       const product = id
         ? await tx.product.update({ where: { id }, data })
-        : await tx.product.create({ data: { ...data, stock } });
+        : await tx.product.create({ data });
 
       // Con precio automático manda la receta, no el precio escrito en el formulario.
       if (product.autoPrice) await recalcAutoPrices(tx, [product.id]);
@@ -32,6 +38,21 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult> {
     }
     throw error;
   }
+
+  revalidatePath("/");
+  return { ok: true };
+}
+
+export async function setMinStock(input: SetMinStockInput): Promise<ActionResult> {
+  const authz = await authorize("STOCK_WRITE");
+  if (!authz.ok) return authz;
+
+  const parsed = setMinStockSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+
+  const { productId, minStock } = parsed.data;
+  const { count } = await prisma.product.updateMany({ where: { id: productId }, data: { minStock } });
+  if (count === 0) return { ok: false, error: "El producto no existe." };
 
   revalidatePath("/");
   return { ok: true };

@@ -2,7 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 import { ROLE_ROUTES } from "@/lib/permissions";
 
 // Rutas solo para visitantes: un usuario con sesión es redirigido a "/".
-const GUEST_PATHS = ["/login", "/register", "/forgot-password"];
+const GUEST_PATHS = ["/login", "/forgot-password"];
 // Accesibles con o sin sesión.
 const OPEN_PATHS = ["/reset-password"];
 

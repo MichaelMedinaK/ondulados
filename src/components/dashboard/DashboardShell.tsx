@@ -1,7 +1,8 @@
 "use client";
 
-import { Boxes, ChefHat, ClipboardList, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart } from "lucide-react";
+import { BookOpen, Boxes, ChefHat, ClipboardList, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { logoutAction } from "@/actions/auth";
 import { cn } from "@/lib/cn";
@@ -19,6 +20,7 @@ import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ToastProvider } from "@/components/ui/Toast";
+import { CatalogPanel } from "./CatalogPanel";
 import { CostingPanel, ingredientIsLow } from "./CostingPanel";
 import { KpiBar } from "./KpiBar";
 import { NewSalePanel } from "./NewSalePanel";
@@ -26,9 +28,10 @@ import { OrdersPanel } from "./OrdersPanel";
 import { isLowStock } from "./product-ui";
 import { StockPanel } from "./StockPanel";
 
-type TabId = "stock" | "costing" | "sale" | "orders";
+type TabId = "catalog" | "stock" | "costing" | "sale" | "orders";
 
 const TABS: { id: TabId; label: string; icon: LucideIcon; permission: Permission }[] = [
+  { id: "catalog", label: "Catálogo", icon: BookOpen, permission: "STOCK_READ" },
   { id: "stock", label: "Stock", icon: Boxes, permission: "STOCK_READ" },
   { id: "costing", label: "Recetas", icon: ChefHat, permission: "STOCK_READ" },
   { id: "sale", label: "Nueva venta", icon: ShoppingCart, permission: "ORDER_CREATE" },
@@ -134,6 +137,20 @@ export function DashboardShell({
                 </button>
               );
             })}
+            {user.role === "ADMIN" && (
+              <Link
+                href="/admin/usuarios"
+                aria-label={collapsed ? "Usuarios" : undefined}
+                title={collapsed ? "Usuarios" : undefined}
+                className={cn(
+                  "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm font-bold text-fg/80 transition hover:bg-fg/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]",
+                  collapsed && "justify-center",
+                )}
+              >
+                <Users aria-hidden="true" className="h-5 w-5 shrink-0" />
+                {!collapsed && <span className="flex-1">Usuarios</span>}
+              </Link>
+            )}
           </nav>
 
           <div className="space-y-2 border-t-2 border-fg/25 pt-3">
@@ -187,6 +204,11 @@ export function DashboardShell({
           </div>
           <div className="flex shrink-0 gap-2">
             <ThemeToggle iconOnly />
+            {user.role === "ADMIN" && (
+              <Link href="/admin/usuarios" className="btn-icon border-2 border-fg/40 hover:bg-fg/10" aria-label="Usuarios">
+                <Users aria-hidden="true" className="h-5 w-5" />
+              </Link>
+            )}
             <form action={logoutAction}>
               <button type="submit" className="btn-icon border-2 border-fg/40 hover:bg-fg/10" aria-label="Cerrar sesión">
                 <LogOut aria-hidden="true" className="h-5 w-5" />
@@ -199,6 +221,9 @@ export function DashboardShell({
           <div className="mx-auto w-full max-w-[1400px] space-y-4 p-4 pb-32 md:space-y-6 md:p-8 md:pb-8">
             <KpiBar stats={stats} lowStockCount={canReadStock ? lowStockCount : null} />
 
+            {active === "catalog" && (
+              <CatalogPanel products={products} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
+            )}
             {active === "stock" && (
               <StockPanel products={products} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
             )}

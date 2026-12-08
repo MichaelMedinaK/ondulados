@@ -15,8 +15,6 @@ interface FormValues {
   category: string;
   unit: string;
   price: string;
-  stock: string;
-  minStock: string;
   isActive: boolean;
   autoPrice: boolean;
 }
@@ -27,8 +25,6 @@ const EMPTY: FormValues = {
   category: "",
   unit: "u",
   price: "",
-  stock: "0",
-  minStock: "0",
   isActive: true,
   autoPrice: false,
 };
@@ -39,8 +35,6 @@ const toForm = (p: ProductDTO): FormValues => ({
   category: p.category ?? "",
   unit: p.unit,
   price: String(p.price),
-  stock: String(p.stock),
-  minStock: String(p.minStock),
   isActive: p.isActive,
   autoPrice: p.autoPrice,
 });
@@ -99,8 +93,6 @@ function ProductForm({
         ...values,
         id: product?.id,
         price: effectivePrice,
-        stock: Number(values.stock),
-        minStock: Number(values.minStock),
       });
       if (!res.ok) return setError(res.error);
       toast.success(product ? "Producto actualizado." : "Producto creado.");
@@ -134,16 +126,6 @@ function ProductForm({
         <div>
           <label htmlFor="p-unit" className="label">Unidad</label>
           <input id="p-unit" required className="input" value={values.unit} onChange={(e) => set("unit", e.target.value)} />
-        </div>
-        {!product && (
-          <div>
-            <label htmlFor="p-stock" className="label">Stock inicial</label>
-            <input id="p-stock" type="number" inputMode="numeric" min={0} step={1} className="input" value={values.stock} onChange={(e) => set("stock", e.target.value)} />
-          </div>
-        )}
-        <div>
-          <label htmlFor="p-min" className="label">Stock mínimo</label>
-          <input id="p-min" type="number" inputMode="numeric" min={0} step={1} className="input" value={values.minStock} onChange={(e) => set("minStock", e.target.value)} />
         </div>
         <div>
           <label htmlFor="p-category" className="label">Categoría</label>

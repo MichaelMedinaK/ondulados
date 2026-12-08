@@ -1,19 +1,12 @@
 "use server";
 
 import { AuthError } from "next-auth";
-import bcrypt from "bcryptjs";
-import { Prisma } from "@prisma/client";
-import { signIn, signOut } from "@/auth";
+import { LOGIN_ERROR_CODES, signIn, signOut } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_ROLE } from "@/lib/permissions";
+import { hashPassword } from "@/lib/passwords";
 import { generateResetToken, hashToken, RESET_TOKEN_TTL_MS } from "@/lib/tokens";
 import { sendPasswordResetEmail } from "@/lib/mail";
-import {
-  forgotPasswordSchema,
-  loginSchema,
-  registerSchema,
-  resetPasswordSchema,
-} from "@/lib/validations";
+import { forgotPasswordSchema, loginSchema, resetPasswordSchema } from "@/lib/validations";
 
 export type FormState =
   | {
@@ -23,53 +16,32 @@ export type FormState =
     }
   | undefined;
 
-const BCRYPT_ROUNDS = 12;
+function loginFailure(error: AuthError): FormState {
+  if (error.type !== "CredentialsSignin") {
+    return { message: "No se pudo iniciar sesión. Intenta nuevamente." };
+  }
+  switch ((error as AuthError & { code?: string }).code) {
+    case LOGIN_ERROR_CODES.userNotFound:
+      return { fieldErrors: { username: ["Este usuario no existe."] } };
+    case LOGIN_ERROR_CODES.wrongPassword:
+      return { fieldErrors: { password: ["La contraseña es incorrecta."] } };
+    case LOGIN_ERROR_CODES.userInactive:
+      return { message: "Tu usuario está desactivado. Contacta a un administrador." };
+    default:
+      return { message: "Usuario o contraseña incorrectos." };
+  }
+}
 
 export async function loginAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { message: "Correo o contraseña inválidos." };
+  if (!parsed.success) return { message: "Ingresa tu usuario y contraseña." };
 
   try {
     await signIn("credentials", { ...parsed.data, redirectTo: "/" });
   } catch (error) {
-    if (error instanceof AuthError) {
-      return {
-        message:
-          error.type === "CredentialsSignin"
-            ? "Correo o contraseña incorrectos."
-            : "No se pudo iniciar sesión. Intenta nuevamente.",
-      };
-    }
+    if (error instanceof AuthError) return loginFailure(error);
     throw error; // NEXT_REDIRECT
   }
-}
-
-export async function registerAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const parsed = registerSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: parsed.error.flatten().fieldErrors };
-
-  const { name, email, password } = parsed.data;
-
-  const role = await prisma.role.findUnique({ where: { name: DEFAULT_ROLE } });
-  if (!role) return { message: "Roles no inicializados. Ejecuta `npm run db:seed`." };
-
-  try {
-    await prisma.user.create({
-      data: {
-        name,
-        email,
-        passwordHash: await bcrypt.hash(password, BCRYPT_ROUNDS),
-        roleId: role.id,
-      },
-    });
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { fieldErrors: { email: ["Ya existe una cuenta con este correo."] } };
-    }
-    throw error;
-  }
-
-  await signIn("credentials", { email, password, redirectTo: "/" });
 }
 
 export async function requestPasswordResetAction(
@@ -117,7 +89,7 @@ export async function resetPasswordAction(_prev: FormState, formData: FormData):
   await prisma.$transaction([
     prisma.user.update({
       where: { id: record.userId },
-      data: { passwordHash: await bcrypt.hash(parsed.data.password, BCRYPT_ROUNDS) },
+      data: { passwordHash: await hashPassword(parsed.data.password) },
     }),
     prisma.passwordResetToken.deleteMany({ where: { userId: record.userId } }),
   ]);

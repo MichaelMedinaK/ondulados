@@ -1,5 +1,15 @@
 import type { IngredientKind, OrderStatus, PaymentMethod } from "@/lib/constants";
 import type { RecipeCostLine } from "@/lib/costing";
+import type { RoleName } from "@/lib/permissions";
+
+export interface UserDTO {
+  id: string;
+  name: string | null;
+  username: string;
+  role: RoleName;
+  isActive: boolean;
+  createdAt: string;
+}
 
 export interface ProductDTO {
   id: string;
