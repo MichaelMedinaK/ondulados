@@ -1,7 +1,7 @@
 import { CircleAlert } from "lucide-react";
 import { redirect } from "next/navigation";
 import { logoutAction } from "@/actions/auth";
-import { getCurrentAccess } from "@/lib/authz";
+import { getCurrentAccess, SCHEDULE_EDITOR_ROLES } from "@/lib/authz";
 import { hasPermission } from "@/lib/permissions";
 import { todayKey } from "@/lib/schedule";
 import { DEFAULT_PRICING_RULES } from "@/lib/constants";
@@ -13,6 +13,7 @@ import {
   getPricingRules,
   getProducts,
   getRecipes,
+  getStaff,
 } from "@/lib/queries";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -48,8 +49,10 @@ export default async function HomePage() {
   const canSell = hasPermission(permissions, "ORDER_CREATE");
   const canReadOrders = hasPermission(permissions, "ORDER_READ");
 
+  const canEditSchedule = SCHEDULE_EDITOR_ROLES.includes(role);
+
   // Solo se consulta lo que el rol puede ver.
-  const [products, orders, stats, ingredients, recipes, pricingRules, schedule] = await Promise.all([
+  const [products, orders, stats, ingredients, recipes, pricingRules, schedule, staff] = await Promise.all([
     canReadStock || canSell ? getProducts() : [],
     canReadOrders ? getOrders() : [],
     canReadOrders ? getDashboardStats() : null,
@@ -57,6 +60,7 @@ export default async function HomePage() {
     canReadStock ? getRecipes() : [],
     canReadStock ? getPricingRules() : { ...DEFAULT_PRICING_RULES },
     getCurrentWeekSchedule(),
+    canEditSchedule ? getStaff() : undefined,
   ]);
 
   return (
@@ -70,6 +74,7 @@ export default async function HomePage() {
       recipes={recipes}
       pricingRules={pricingRules}
       schedule={schedule}
+      staff={staff}
       today={todayKey()}
     />
   );

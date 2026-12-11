@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { authorizeAdmin, getCurrentAccess } from "@/lib/authz";
+import { authorizeScheduleEditor, getCurrentAccess } from "@/lib/authz";
 import { prisma } from "@/lib/prisma";
 import { getWeekSchedule } from "@/lib/queries";
 import { addDays, mondayOf, rangesOverlap } from "@/lib/schedule";
@@ -16,7 +16,7 @@ const refresh = () => {
   revalidatePath("/");
 };
 
-// Cualquier cuenta activa puede consultar quién trabaja; solo administración modifica.
+// Cualquier cuenta activa puede consultar quién trabaja; solo administración y gastronómicos modifican.
 export async function loadWeekSchedule(weekStart: string): Promise<ActionResult<WeekScheduleDTO>> {
   const access = await getCurrentAccess();
   if (!access.ok) return access;
@@ -28,7 +28,7 @@ export async function loadWeekSchedule(weekStart: string): Promise<ActionResult<
 }
 
 export async function saveShift(input: ShiftInput): Promise<ActionResult<WeekScheduleDTO>> {
-  const authz = await authorizeAdmin();
+  const authz = await authorizeScheduleEditor();
   if (!authz.ok) return authz;
 
   const parsed = shiftSchema.safeParse(input);
@@ -67,7 +67,7 @@ export async function saveShift(input: ShiftInput): Promise<ActionResult<WeekSch
 }
 
 export async function deleteShift(input: { id: string; weekStart: string }): Promise<ActionResult<WeekScheduleDTO>> {
-  const authz = await authorizeAdmin();
+  const authz = await authorizeScheduleEditor();
   if (!authz.ok) return authz;
 
   const parsed = deleteShiftSchema.safeParse({ id: input.id });
@@ -82,7 +82,7 @@ export async function deleteShift(input: { id: string; weekStart: string }): Pro
 
 // Repite los turnos de la semana anterior; omite los que se superponen con lo ya cargado.
 export async function copyPreviousWeek(weekStart: string): Promise<ActionResult<WeekScheduleDTO & { copied: number }>> {
-  const authz = await authorizeAdmin();
+  const authz = await authorizeScheduleEditor();
   if (!authz.ok) return authz;
 
   const parsed = weekSchema.safeParse({ weekStart });

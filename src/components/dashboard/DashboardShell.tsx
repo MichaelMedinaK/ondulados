@@ -15,6 +15,7 @@ import type {
   PricingRulesDTO,
   ProductDTO,
   RecipeDTO,
+  StaffDTO,
   WeekScheduleDTO,
 } from "@/types";
 import { Logo } from "@/components/brand/Logo";
@@ -55,6 +56,8 @@ interface Props {
   pricingRules: PricingRulesDTO;
   schedule: WeekScheduleDTO;
   today: string;
+  // Solo para quienes pueden cargar horarios.
+  staff?: StaffDTO[];
 }
 
 export function DashboardShell({
@@ -68,6 +71,7 @@ export function DashboardShell({
   pricingRules,
   schedule,
   today,
+  staff,
 }: Props) {
   const tabs = TABS.filter((t) => !t.permission || hasPermission(permissions, t.permission));
   const [active, setActive] = useState<TabId | undefined>(tabs[0]?.id);
@@ -249,7 +253,7 @@ export function DashboardShell({
             {active === "orders" && (
               <OrdersPanel orders={orders} canUpdate={hasPermission(permissions, "ORDER_UPDATE_STATUS")} />
             )}
-            {active === "schedule" && <SchedulePanel initial={schedule} today={today} />}
+            {active === "schedule" && <SchedulePanel initial={schedule} today={today} staff={staff} />}
             {!active && (
               <EmptyState
                 icon={ShoppingCart}

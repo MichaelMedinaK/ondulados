@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { hasPermission, ROLE_PERMISSIONS, type Permission } from "@/lib/permissions";
+import { hasPermission, ROLE_PERMISSIONS, type Permission, type RoleName } from "@/lib/permissions";
 
 const FORBIDDEN = { ok: false, error: "No tienes permisos para realizar esta acción." } as const;
 
@@ -52,4 +52,13 @@ export async function authorizeAdmin() {
   const access = await getCurrentAccess();
   if (!access.ok) return access;
   return access.user.role === "ADMIN" ? access : FORBIDDEN;
+}
+
+// Quienes pueden cargar y editar los horarios del personal.
+export const SCHEDULE_EDITOR_ROLES: readonly RoleName[] = ["ADMIN", "GASTRONOMICO"];
+
+export async function authorizeScheduleEditor() {
+  const access = await getCurrentAccess();
+  if (!access.ok) return access;
+  return SCHEDULE_EDITOR_ROLES.includes(access.user.role) ? access : FORBIDDEN;
 }
