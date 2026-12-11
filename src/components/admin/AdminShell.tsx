@@ -1,4 +1,4 @@
-import { KeyRound, LogOut, Settings2, Users } from "lucide-react";
+import { CalendarDays, KeyRound, LogOut, Settings2, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/actions/auth";
@@ -9,19 +9,22 @@ import { cn } from "@/lib/cn";
 
 const SECTIONS = [
   { id: "users", href: "/admin/usuarios", label: "Usuarios", icon: Users },
+  { id: "schedule", href: "/admin/horarios", label: "Horarios", icon: CalendarDays },
   { id: "pricing", href: "/admin/parametros", label: "Parámetros", icon: Settings2 },
 ] as const;
 
 interface Props {
   name: string;
   section: (typeof SECTIONS)[number]["id"];
+  // Ancho extendido para vistas con tablas o calendarios.
+  wide?: boolean;
   children: ReactNode;
 }
 
-export function AdminShell({ name, section, children }: Props) {
+export function AdminShell({ name, section, wide, children }: Props) {
   return (
     <ToastProvider>
-      <div className="mx-auto w-full max-w-4xl space-y-6 p-4 md:p-8">
+      <div className={cn("mx-auto w-full space-y-6 p-4 md:p-8", wide ? "max-w-7xl" : "max-w-4xl")}>
         <header className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <Logo variant="circular" className="w-11 shrink-0 sm:w-12" />

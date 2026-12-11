@@ -79,6 +79,7 @@ model User {
   sessions            Session[]
   passwordResetTokens PasswordResetToken[]
   orders              Order[]
+  shifts              Shift[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -157,13 +158,42 @@ model Product {
   // Con autoPrice el precio se recalcula desde la receta según las pautas vigentes.
   autoPrice Boolean @default(false)
 
+  // Unidades que trae la presentación (x6, x12, x30…); solo para el valor por unidad.
+  packUnits           Int      @default(1)
+  // % de ganancia sobre el costo; null usa el de las pautas globales.
+  targetMarginPercent Decimal? @db.Decimal(6, 2)
+  // Costo cargado a mano para productos sin receta ni componentes (ej. reventa).
+  manualCost          Decimal? @db.Decimal(10, 2)
+
+  // Precios por canal de venta, informativos.
+  priceWholesale    Decimal? @db.Decimal(10, 2) // mayorista (más de 200)
+  priceFrozenStores Decimal? @db.Decimal(10, 2) // tiendas de congelados
+  priceMercadoPago  Decimal? @db.Decimal(10, 2)
+
   orderItems OrderItem[]
   recipe     Recipe?
+
+  // Una promo/combo se arma con otros productos y descuenta el stock de ellos.
+  components  ProductComponent[] @relation("ComboComponents")
+  componentOf ProductComponent[] @relation("ComponentProduct")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([isActive, name])
+}
+
+model ProductComponent {
+  id        String @id @default(cuid())
+  comboId   String
+  productId String
+  quantity  Int
+
+  combo   Product @relation("ComboComponents", fields: [comboId], references: [id], onDelete: Cascade)
+  product Product @relation("ComponentProduct", fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([comboId, productId])
+  @@index([productId])
 }
 
 model Order {
@@ -220,6 +250,27 @@ model DeliveryAddress {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Horarios de trabajo
+// ─────────────────────────────────────────────────────────────
+
+// Turno de un empleado en un día. El local abre de 8 a 24 h; endHour 24 equivale a las 00:00.
+model Shift {
+  id        String   @id @default(cuid())
+  userId    String
+  date      DateTime @db.Date
+  startHour Int
+  endHour   Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([date])
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────
 // Insumos, recetas y costeo
 // ─────────────────────────────────────────────────────────────
 
@@ -244,40 +295,40 @@ model Ingredient {
   @@index([isActive, name])
 }
 
-// Receta de un lote: yieldQty es el rinde en unidades de venta.
-// Sin productId es una plantilla base reutilizable (ej. "Tequeños base x50");
-// las recetas de producto pueden heredarla y sumar solo sus extras.
+// Receta de un lote: yieldQty es el rinde en unidades.
+// Sin productId es una receta intermedia (masa x50, relleno, salsa) que otras
+// recetas usan como ingrediente: costo por unidad × cantidad usada.
 model Recipe {
   id       String @id @default(cuid())
   name     String
   yieldQty Int    @default(1)
 
-  baseRecipeId String?
-  baseRecipe   Recipe?  @relation("RecipeBase", fields: [baseRecipeId], references: [id], onDelete: Restrict)
-  variants     Recipe[] @relation("RecipeBase")
-
   productId String?  @unique
   product   Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  items RecipeItem[]
+  items  RecipeItem[] @relation("RecipeItems")
+  usedIn RecipeItem[] @relation("SubRecipeItems")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-
-  @@index([baseRecipeId])
 }
 
+// Cada renglón es un insumo o una sub-receta (exactamente uno; lo garantiza un CHECK en la DB).
 model RecipeItem {
   id           String  @id @default(cuid())
   recipeId     String
-  ingredientId String
+  ingredientId String?
+  subRecipeId  String?
   quantity     Decimal @db.Decimal(12, 3)
 
-  recipe     Recipe     @relation(fields: [recipeId], references: [id], onDelete: Cascade)
-  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  recipe     Recipe      @relation("RecipeItems", fields: [recipeId], references: [id], onDelete: Cascade)
+  ingredient Ingredient? @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  subRecipe  Recipe?     @relation("SubRecipeItems", fields: [subRecipeId], references: [id], onDelete: Restrict)
 
   @@unique([recipeId, ingredientId])
+  @@unique([recipeId, subRecipeId])
   @@index([ingredientId])
+  @@index([subRecipeId])
 }
 
 // Pautas globales de precio; fila única con id "default".

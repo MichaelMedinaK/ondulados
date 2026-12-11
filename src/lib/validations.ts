@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { INGREDIENT_KINDS, PAYMENT_METHODS } from "./constants";
 import { ROLE_NAMES } from "./permissions";
+import { CLOSE_HOUR, formatHour, isValidDateKey, OPEN_HOUR } from "./schedule";
 
 const optionalText = (max: number) =>
   z
@@ -86,25 +87,35 @@ export const resetPasswordSchema = newPasswordSchema
 
 const recipeItemsSchema = z
   .array(
-    z.object({
-      ingredientId: z.string().min(1),
-      quantity: z.coerce
-        .number()
-        .positive("Las cantidades deben ser mayores a 0.")
-        .max(10_000_000),
-    }),
+    z
+      .object({
+        ingredientId: nullableId,
+        subRecipeId: nullableId,
+        quantity: z.coerce
+          .number()
+          .positive("Las cantidades deben ser mayores a 0.")
+          .max(10_000_000),
+      })
+      .refine((i) => !!i.ingredientId !== !!i.subRecipeId, "Cada renglón debe ser un insumo o una receta."),
   )
   .max(100, "Demasiados renglones en la receta.")
-  .refine(
-    (items) => new Set(items.map((i) => i.ingredientId)).size === items.length,
-    "Hay insumos repetidos en la receta.",
-  );
+  .refine((items) => {
+    const keys = items.map((i) => i.ingredientId ?? `r:${i.subRecipeId}`);
+    return new Set(keys).size === keys.length;
+  }, "Hay insumos o recetas repetidos.");
 
 const recipeYieldSchema = z.coerce
   .number()
   .int("El rinde debe ser entero.")
   .min(1, "El rinde debe ser al menos 1.")
   .max(100_000);
+
+const optionalMoney = z.coerce
+  .number()
+  .min(0, "Los montos no pueden ser negativos.")
+  .max(100_000_000)
+  .nullish()
+  .transform((v) => v ?? null);
 
 export const productSchema = z.object({
   id: z.string().min(1).optional(),
@@ -115,10 +126,40 @@ export const productSchema = z.object({
   price: z.coerce.number().min(0, "El precio no puede ser negativo.").max(100_000_000),
   isActive: z.boolean(),
   autoPrice: z.boolean(),
+  packUnits: z.coerce
+    .number()
+    .int("Las unidades por presentación deben ser enteras.")
+    .min(1, "La presentación trae al menos 1 unidad.")
+    .max(10_000),
+  targetMarginPercent: z.coerce
+    .number()
+    .min(0, "El % de ganancia no puede ser negativo.")
+    .max(1000, "% de ganancia fuera de rango.")
+    .nullish()
+    .transform((v) => v ?? null),
+  manualCost: optionalMoney,
+  priceWholesale: optionalMoney,
+  priceFrozenStores: optionalMoney,
+  priceMercadoPago: optionalMoney,
   // null quita la receta; si se omite, la receta existente no se toca.
-  recipe: z
-    .object({ yieldQty: recipeYieldSchema, baseRecipeId: nullableId, items: recipeItemsSchema })
-    .nullish(),
+  recipe: z.object({ yieldQty: recipeYieldSchema, items: recipeItemsSchema }).nullish(),
+  // Productos que forman la promo; vacío la convierte en producto común.
+  components: z
+    .array(
+      z.object({
+        productId: z.string().min(1),
+        quantity: z.coerce.number().int("Las cantidades deben ser enteras.").min(1).max(999),
+      }),
+    )
+    .max(50, "Demasiados productos en la promo.")
+    .refine(
+      (items) => new Set(items.map((i) => i.productId)).size === items.length,
+      "Hay productos repetidos en la promo.",
+    )
+    .default([]),
+}).refine(({ recipe, components }) => !(recipe && components.length > 0), {
+  path: ["components"],
+  message: "Una promo se arma con productos, no con una receta.",
 });
 
 export const setMinStockSchema = z.object({
@@ -162,7 +203,6 @@ export const recipeSchema = z.object({
   id: z.string().min(1).optional(),
   name: z.string().trim().min(2, "Ingresa el nombre de la receta.").max(120),
   yieldQty: recipeYieldSchema,
-  baseRecipeId: nullableId,
   productId: nullableId,
   items: recipeItemsSchema,
 });
@@ -206,6 +246,32 @@ export const orderSchema = z.object({
   message: "El retiro en local no tiene costo de envío.",
 });
 
+const dateKey = z.string().refine(isValidDateKey, "Fecha inválida.");
+
+export const shiftSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    userId: z.string().min(1, "Selecciona un empleado."),
+    date: dateKey,
+    startHour: z.coerce
+      .number()
+      .int()
+      .min(OPEN_HOUR, `El local abre a las ${formatHour(OPEN_HOUR)}.`)
+      .max(CLOSE_HOUR - 1),
+    endHour: z.coerce
+      .number()
+      .int()
+      .min(OPEN_HOUR + 1)
+      .max(CLOSE_HOUR, `El local cierra a las ${formatHour(CLOSE_HOUR)}.`),
+  })
+  .refine((s) => s.endHour > s.startHour, {
+    path: ["endHour"],
+    message: "El fin del turno debe ser posterior al inicio.",
+  });
+export const deleteShiftSchema = z.object({ id: z.string().min(1) });
+
+export const weekSchema = z.object({ weekStart: dateKey });
+
 export type CreateUserInput = z.input<typeof createUserSchema>;
 export type ProductInput = z.input<typeof productSchema>;
 export type SetMinStockInput = z.input<typeof setMinStockSchema>;
@@ -213,3 +279,4 @@ export type OrderInput = z.input<typeof orderSchema>;
 export type IngredientInput = z.input<typeof ingredientSchema>;
 export type RecipeInput = z.input<typeof recipeSchema>;
 export type PricingSettingsInput = z.input<typeof pricingSettingsSchema>;
+export type ShiftInput = z.input<typeof shiftSchema>;

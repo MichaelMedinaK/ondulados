@@ -3,8 +3,10 @@ import { redirect } from "next/navigation";
 import { logoutAction } from "@/actions/auth";
 import { getCurrentAccess } from "@/lib/authz";
 import { hasPermission } from "@/lib/permissions";
+import { todayKey } from "@/lib/schedule";
 import { DEFAULT_PRICING_RULES } from "@/lib/constants";
 import {
+  getCurrentWeekSchedule,
   getDashboardStats,
   getIngredients,
   getOrders,
@@ -47,13 +49,14 @@ export default async function HomePage() {
   const canReadOrders = hasPermission(permissions, "ORDER_READ");
 
   // Solo se consulta lo que el rol puede ver.
-  const [products, orders, stats, ingredients, recipes, pricingRules] = await Promise.all([
+  const [products, orders, stats, ingredients, recipes, pricingRules, schedule] = await Promise.all([
     canReadStock || canSell ? getProducts() : [],
     canReadOrders ? getOrders() : [],
     canReadOrders ? getDashboardStats() : null,
     canReadStock ? getIngredients() : [],
     canReadStock ? getRecipes() : [],
     canReadStock ? getPricingRules() : { ...DEFAULT_PRICING_RULES },
+    getCurrentWeekSchedule(),
   ]);
 
   return (
@@ -66,6 +69,8 @@ export default async function HomePage() {
       ingredients={ingredients}
       recipes={recipes}
       pricingRules={pricingRules}
+      schedule={schedule}
+      today={todayKey()}
     />
   );
 }

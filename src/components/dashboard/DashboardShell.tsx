@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Boxes, ChefHat, ClipboardList, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart } from "lucide-react";
+import { BookOpen, Boxes, CalendarDays, ChefHat, ClipboardList, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -15,6 +15,7 @@ import type {
   PricingRulesDTO,
   ProductDTO,
   RecipeDTO,
+  WeekScheduleDTO,
 } from "@/types";
 import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/brand/ThemeToggle";
@@ -26,16 +27,19 @@ import { KpiBar } from "./KpiBar";
 import { NewSalePanel } from "./NewSalePanel";
 import { OrdersPanel } from "./OrdersPanel";
 import { isLowStock } from "./product-ui";
+import { SchedulePanel } from "./SchedulePanel";
 import { StockPanel } from "./StockPanel";
 
-type TabId = "catalog" | "stock" | "costing" | "sale" | "orders";
+type TabId = "catalog" | "stock" | "costing" | "sale" | "orders" | "schedule";
 
-const TABS: { id: TabId; label: string; icon: LucideIcon; permission: Permission }[] = [
+// Sin permiso, la sección la ve cualquier cuenta con acceso al panel.
+const TABS: { id: TabId; label: string; icon: LucideIcon; permission?: Permission }[] = [
   { id: "catalog", label: "Catálogo", icon: BookOpen, permission: "STOCK_READ" },
   { id: "stock", label: "Stock", icon: Boxes, permission: "STOCK_READ" },
   { id: "costing", label: "Recetas", icon: ChefHat, permission: "STOCK_READ" },
   { id: "sale", label: "Nueva venta", icon: ShoppingCart, permission: "ORDER_CREATE" },
   { id: "orders", label: "Pedidos", icon: ClipboardList, permission: "ORDER_READ" },
+  { id: "schedule", label: "Horarios", icon: CalendarDays },
 ];
 
 const SIDEBAR_KEY = "sidebar-collapsed";
@@ -49,6 +53,8 @@ interface Props {
   ingredients: IngredientDTO[];
   recipes: RecipeDTO[];
   pricingRules: PricingRulesDTO;
+  schedule: WeekScheduleDTO;
+  today: string;
 }
 
 export function DashboardShell({
@@ -60,8 +66,10 @@ export function DashboardShell({
   ingredients,
   recipes,
   pricingRules,
+  schedule,
+  today,
 }: Props) {
-  const tabs = TABS.filter((t) => hasPermission(permissions, t.permission));
+  const tabs = TABS.filter((t) => !t.permission || hasPermission(permissions, t.permission));
   const [active, setActive] = useState<TabId | undefined>(tabs[0]?.id);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -241,6 +249,7 @@ export function DashboardShell({
             {active === "orders" && (
               <OrdersPanel orders={orders} canUpdate={hasPermission(permissions, "ORDER_UPDATE_STATUS")} />
             )}
+            {active === "schedule" && <SchedulePanel initial={schedule} today={today} />}
             {!active && (
               <EmptyState
                 icon={ShoppingCart}

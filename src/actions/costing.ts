@@ -6,11 +6,9 @@ import { prisma } from "@/lib/prisma";
 import { authorize, authorizeAdmin } from "@/lib/authz";
 import {
   BusinessError,
-  costOfRecipe,
-  loadIngredientCosts,
   loadPricingRules,
+  loadProductCosts,
   recalcAutoPrices,
-  RECIPE_INCLUDE,
   TX_OPTIONS,
   writeRecipe,
 } from "@/lib/costing-server";
@@ -128,14 +126,18 @@ export async function deleteRecipe(recipeId: string): Promise<ActionResult> {
 
   const recipe = await prisma.recipe.findUnique({
     where: { id: recipeId },
-    select: { _count: { select: { variants: true } } },
+    select: { _count: { select: { usedIn: true } } },
   });
   if (!recipe) return { ok: false, error: "Receta no encontrada." };
-  if (recipe._count.variants > 0) {
-    return { ok: false, error: "Hay recetas que usan esta base. Desvincúlalas primero." };
+  if (recipe._count.usedIn > 0) {
+    return { ok: false, error: "Otras recetas usan esta como ingrediente. Quítala de ellas primero." };
   }
 
-  await prisma.recipe.delete({ where: { id: recipeId } });
+  await prisma.$transaction(async (tx) => {
+    await tx.recipe.delete({ where: { id: recipeId } });
+    // El producto que la usaba puede quedar sin costo; los demás no cambian.
+    await recalcAutoPrices(tx);
+  }, TX_OPTIONS);
   revalidatePath("/");
   return { ok: true };
 }
@@ -166,24 +168,26 @@ export async function savePricingSettings(input: PricingSettingsInput): Promise<
   return { ok: true };
 }
 
-/** Lleva el precio de un producto de precio manual al valor sugerido por su receta. */
+/** Lleva el precio de un producto de precio manual a su precio ideal. */
 export async function applySuggestedPrice(productId: string): Promise<ActionResult> {
   const authz = await authorize("STOCK_WRITE");
   if (!authz.ok) return authz;
 
   try {
     await prisma.$transaction(async (tx) => {
-      const recipe = await tx.recipe.findUnique({
-        where: { productId },
-        include: RECIPE_INCLUDE,
+      const product = await tx.product.findUnique({
+        where: { id: productId },
+        select: { targetMarginPercent: true },
       });
-      if (!recipe) throw new BusinessError("El producto no tiene receta cargada.");
+      if (!product) throw new BusinessError("El producto no existe.");
 
-      const [ingredients, rules] = await Promise.all([loadIngredientCosts(tx), loadPricingRules(tx)]);
-      const { unitCost } = costOfRecipe(recipe, ingredients);
+      const [costs, rules] = await Promise.all([loadProductCosts(tx), loadPricingRules(tx)]);
+      const cost = costs.get(productId);
+      if (cost === null || cost === undefined) throw new BusinessError("El producto no tiene costo calculado.");
+      const price = suggestPrice(cost, rules, product.targetMarginPercent?.toNumber());
       await tx.product.update({
         where: { id: productId },
-        data: { price: new Prisma.Decimal(suggestPrice(unitCost, rules)).toDecimalPlaces(2) },
+        data: { price: new Prisma.Decimal(price).toDecimalPlaces(2) },
       });
     }, TX_OPTIONS);
   } catch (error) {

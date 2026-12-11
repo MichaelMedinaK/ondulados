@@ -2,12 +2,14 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { DEFAULT_PRICING_RULES } from "./constants";
 import {
-  computeRecipeCost,
-  consumptionPerUnit,
+  computeProductCosts,
+  RecipeCoster,
+  RecipeCycleError,
   suggestPrice,
   type IngredientCost,
   type PricingRules,
-  type RecipeCost,
+  type RecipeItemInput,
+  type RecipeNode,
 } from "./costing";
 
 // Capa que une el motor de costeo puro con la base de datos.
@@ -18,60 +20,14 @@ type Db = Prisma.TransactionClient | typeof prisma;
 // se amplían los tiempos por defecto (2 s / 5 s), cortos para ese trabajo.
 export const TX_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
 
-export const RECIPE_INCLUDE = {
-  items: true,
-  baseRecipe: { include: { items: true } },
-} satisfies Prisma.RecipeInclude;
-
-type RecipeWithItems = Prisma.RecipeGetPayload<{ include: typeof RECIPE_INCLUDE }>;
-
 export class BusinessError extends Error {}
 
 export interface RecipeWrite {
   id?: string;
   name: string;
   yieldQty: number;
-  baseRecipeId: string | null;
   productId: string | null;
-  items: { ingredientId: string; quantity: number }[];
-}
-
-/** Crea o actualiza una receta con sus renglones; debe correr dentro de una transacción. */
-export async function writeRecipe(tx: Prisma.TransactionClient, input: RecipeWrite) {
-  const { id, items, baseRecipeId, productId, ...data } = input;
-
-  if (!baseRecipeId && items.length === 0) {
-    throw new BusinessError("Agrega al menos un insumo o elige una receta base.");
-  }
-  if (baseRecipeId && !productId) {
-    throw new BusinessError("Una receta base no puede heredar de otra.");
-  }
-
-  if (baseRecipeId) {
-    if (baseRecipeId === id) throw new BusinessError("Una receta no puede ser su propia base.");
-    const base = await tx.recipe.findUnique({
-      where: { id: baseRecipeId },
-      select: { baseRecipeId: true },
-    });
-    if (!base) throw new BusinessError("La receta base seleccionada no existe.");
-    if (base.baseRecipeId) throw new BusinessError("La receta base no puede heredar de otra.");
-  }
-
-  const recipe = id
-    ? await tx.recipe.update({ where: { id }, data: { ...data, baseRecipeId, productId } })
-    : await tx.recipe.create({ data: { ...data, baseRecipeId, productId } });
-
-  await tx.recipeItem.deleteMany({ where: { recipeId: recipe.id } });
-  if (items.length > 0) {
-    await tx.recipeItem.createMany({
-      data: items.map((i) => ({
-        recipeId: recipe.id,
-        ingredientId: i.ingredientId,
-        quantity: new Prisma.Decimal(i.quantity),
-      })),
-    });
-  }
-  return recipe;
+  items: RecipeItemInput[];
 }
 
 export async function loadIngredientCosts(db: Db = prisma) {
@@ -91,6 +47,25 @@ export async function loadIngredientCosts(db: Db = prisma) {
   );
 }
 
+export async function loadRecipeGraph(db: Db = prisma) {
+  const rows = await db.recipe.findMany({ include: { items: true } });
+  return new Map<string, RecipeNode>(
+    rows.map((r) => [
+      r.id,
+      {
+        id: r.id,
+        name: r.name,
+        yieldQty: r.yieldQty,
+        items: r.items.map((i) => ({
+          ingredientId: i.ingredientId,
+          subRecipeId: i.subRecipeId,
+          quantity: i.quantity.toNumber(),
+        })),
+      },
+    ]),
+  );
+}
+
 export async function loadPricingRules(db: Db = prisma): Promise<PricingRules> {
   const row = await db.pricingSettings.findUnique({ where: { id: "default" } });
   if (!row) return { ...DEFAULT_PRICING_RULES };
@@ -101,84 +76,98 @@ export async function loadPricingRules(db: Db = prisma): Promise<PricingRules> {
   };
 }
 
-export function costOfRecipe(recipe: RecipeWithItems, ingredients: Map<string, IngredientCost>): RecipeCost {
-  return computeRecipeCost(
-    {
-      yieldQty: recipe.yieldQty,
-      items: recipe.items.map((i) => ({ ingredientId: i.ingredientId, quantity: i.quantity.toNumber() })),
-      base: recipe.baseRecipe && {
-        yieldQty: recipe.baseRecipe.yieldQty,
-        items: recipe.baseRecipe.items.map((i) => ({
-          ingredientId: i.ingredientId,
-          quantity: i.quantity.toNumber(),
-        })),
-      },
-    },
-    ingredients,
-  );
+export async function loadCoster(db: Db = prisma) {
+  const [ingredients, recipes] = await Promise.all([loadIngredientCosts(db), loadRecipeGraph(db)]);
+  return { ingredients, recipes, coster: new RecipeCoster(ingredients, recipes) };
 }
 
-/**
- * Reescribe el precio de los productos con precio automático a partir de su receta.
- * Se dispara ante cualquier cambio que mueva el costo: insumos, recetas o pautas.
- */
-export async function recalcAutoPrices(db: Db = prisma, productIds?: string[]) {
-  const [ingredients, rules] = await Promise.all([loadIngredientCosts(db), loadPricingRules(db)]);
+const PRODUCT_COST_SELECT = {
+  id: true,
+  manualCost: true,
+  recipe: { select: { id: true } },
+  components: { select: { productId: true, quantity: true } },
+} satisfies Prisma.ProductSelect;
 
-  const recipes = await db.recipe.findMany({
-    where: {
-      product: { is: { autoPrice: true, ...(productIds ? { id: { in: productIds } } : {}) } },
-    },
-    include: RECIPE_INCLUDE,
-  });
+type ProductCostRow = Prisma.ProductGetPayload<{ select: typeof PRODUCT_COST_SELECT }>;
 
-  for (const recipe of recipes) {
-    const { unitCost } = costOfRecipe(recipe, ingredients);
-    const price = new Prisma.Decimal(suggestPrice(unitCost, rules)).toDecimalPlaces(2);
-    await db.product.update({ where: { id: recipe.productId! }, data: { price } });
+export const toProductCostInput = (p: ProductCostRow) => ({
+  id: p.id,
+  recipeId: p.recipe?.id ?? null,
+  manualCost: p.manualCost?.toNumber() ?? null,
+  components: p.components,
+});
+
+/** Crea o actualiza una receta con sus renglones; debe correr dentro de una transacción. */
+export async function writeRecipe(tx: Prisma.TransactionClient, input: RecipeWrite) {
+  const { id, items, productId, ...data } = input;
+
+  if (items.length === 0) throw new BusinessError("Agrega al menos un insumo o una receta.");
+  if (id && items.some((i) => i.subRecipeId === id)) {
+    throw new BusinessError("Una receta no puede usarse a sí misma.");
   }
-  return recipes.length;
-}
 
-export interface IngredientUsage {
-  ingredientId: string;
-  name: string;
-  unit: string;
-  quantity: number;
-}
-
-/**
- * Insumos que consume un conjunto de líneas de venta. Los productos sin receta
- * no aparecen: esos siguen descontando stock de producto terminado.
- */
-export async function ingredientUsageFor(
-  db: Db,
-  lines: { productId: string; quantity: number }[],
-): Promise<{ usage: IngredientUsage[]; productIdsWithRecipe: Set<string> }> {
-  const recipes = await db.recipe.findMany({
-    where: { productId: { in: lines.map((l) => l.productId) } },
-    include: RECIPE_INCLUDE,
-  });
-  if (recipes.length === 0) return { usage: [], productIdsWithRecipe: new Set() };
-
-  const ingredients = await loadIngredientCosts(db);
-  const totals = new Map<string, IngredientUsage>();
-
-  for (const recipe of recipes) {
-    const sold = lines.find((l) => l.productId === recipe.productId)?.quantity ?? 0;
-    for (const [ingredientId, info] of consumptionPerUnit(costOfRecipe(recipe, ingredients))) {
-      const current = totals.get(ingredientId);
-      totals.set(ingredientId, {
-        ingredientId,
-        name: info.name,
-        unit: info.unit,
-        quantity: (current?.quantity ?? 0) + info.quantity * sold,
-      });
+  // Antes de guardar se verifica que ninguna sub-receta termine usando a esta.
+  if (id) {
+    const { coster, recipes } = await loadCoster(tx);
+    const missing = items.find((i) => i.subRecipeId && !recipes.has(i.subRecipeId));
+    if (missing) throw new BusinessError("Una de las recetas elegidas ya no existe.");
+    try {
+      coster.cost({ yieldQty: data.yieldQty, items }, id);
+    } catch (error) {
+      if (error instanceof RecipeCycleError) throw new BusinessError(error.message);
+      throw error;
     }
   }
 
-  return {
-    usage: [...totals.values()],
-    productIdsWithRecipe: new Set(recipes.map((r) => r.productId!)),
-  };
+  const recipe = id
+    ? await tx.recipe.update({ where: { id }, data: { ...data, productId } })
+    : await tx.recipe.create({ data: { ...data, productId } });
+
+  await tx.recipeItem.deleteMany({ where: { recipeId: recipe.id } });
+  await tx.recipeItem.createMany({
+    data: items.map((i) => ({
+      recipeId: recipe.id,
+      ingredientId: i.ingredientId ?? null,
+      subRecipeId: i.subRecipeId ?? null,
+      quantity: new Prisma.Decimal(i.quantity),
+    })),
+  });
+  return recipe;
+}
+
+/** Costo de producción de cada producto, según receta, componentes o costo manual. */
+export async function loadProductCosts(db: Db = prisma) {
+  const [{ coster }, products] = await Promise.all([
+    loadCoster(db),
+    db.product.findMany({ select: PRODUCT_COST_SELECT }),
+  ]);
+  return computeProductCosts(products.map(toProductCostInput), coster);
+}
+
+/**
+ * Reescribe el precio de los productos con precio automático a partir de su costo.
+ * Se dispara ante cualquier cambio que mueva el costo: insumos, recetas, promos o pautas.
+ */
+export async function recalcAutoPrices(db: Db = prisma) {
+  const [costs, rules, products] = await Promise.all([
+    loadProductCosts(db),
+    loadPricingRules(db),
+    db.product.findMany({
+      where: { autoPrice: true },
+      select: { id: true, price: true, targetMarginPercent: true },
+    }),
+  ]);
+
+  let updated = 0;
+  for (const p of products) {
+    const cost = costs.get(p.id);
+    if (cost === null || cost === undefined) continue;
+    const price = new Prisma.Decimal(
+      suggestPrice(cost, rules, p.targetMarginPercent?.toNumber()),
+    ).toDecimalPlaces(2);
+    if (price.equals(p.price)) continue;
+    await db.product.update({ where: { id: p.id }, data: { price } });
+    updated++;
+  }
+  return updated;
 }

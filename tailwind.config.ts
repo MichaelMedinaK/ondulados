@@ -44,7 +44,7 @@ const config: Config = {
         },
       },
       animation: {
-        "login-in": "login-in 450ms ease-out",
+        "login-in": "login-in 1200ms ease-in-out",
         "sheet-in": "sheet-in 220ms ease-out",
         "dialog-in": "dialog-in 160ms ease-out",
         "toast-in": "toast-in 200ms ease-out",

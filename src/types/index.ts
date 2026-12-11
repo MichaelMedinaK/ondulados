@@ -1,5 +1,5 @@
 import type { IngredientKind, OrderStatus, PaymentMethod } from "@/lib/constants";
-import type { RecipeCostLine } from "@/lib/costing";
+import type { RecipeCostLine, RecipeItemInput } from "@/lib/costing";
 import type { RoleName } from "@/lib/permissions";
 
 export interface UserDTO {
@@ -22,9 +22,19 @@ export interface ProductDTO {
   minStock: number;
   isActive: boolean;
   autoPrice: boolean;
-  // Presentes solo si el producto tiene receta cargada.
+  packUnits: number;
+  // null usa el % de ganancia de las pautas globales.
+  targetMarginPercent: number | null;
+  manualCost: number | null;
+  priceWholesale: number | null;
+  priceFrozenStores: number | null;
+  priceMercadoPago: number | null;
   recipeId: string | null;
+  // Con componentes es una promo/combo: su stock es lo que alcanzan a armar sus productos.
+  components: { productId: string; name: string; quantity: number }[];
+  // Costo de producción por unidad de venta; null si no hay receta, componentes ni costo manual.
   unitCost: number | null;
+  // Precio ideal según costo, merma y % de ganancia objetivo.
   suggestedPrice: number | null;
 }
 
@@ -46,12 +56,11 @@ export interface RecipeDTO {
   id: string;
   name: string;
   yieldQty: number;
-  baseRecipeId: string | null;
-  baseRecipeName: string | null;
   productId: string | null;
   productName: string | null;
-  variantCount: number;
-  items: { ingredientId: string; quantity: number }[];
+  // Cuántas recetas usan esta como ingrediente.
+  usedInCount: number;
+  items: RecipeItemInput[];
   lines: RecipeCostLine[];
   batchCost: number;
   unitCost: number;
@@ -92,6 +101,26 @@ export interface OrderDTO {
     city: string | null;
     notes: string | null;
   } | null;
+}
+
+export interface ShiftDTO {
+  id: string;
+  userId: string;
+  userName: string;
+  // YYYY-MM-DD
+  date: string;
+  startHour: number;
+  endHour: number;
+}
+
+export interface StaffDTO {
+  id: string;
+  name: string;
+}
+
+export interface WeekScheduleDTO {
+  weekStart: string;
+  shifts: ShiftDTO[];
 }
 
 export interface DashboardStats {

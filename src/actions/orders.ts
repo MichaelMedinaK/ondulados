@@ -11,6 +11,31 @@ import type { ActionResult } from "@/types";
 
 class BusinessError extends Error {}
 
+/**
+ * Unidades de stock que mueve un conjunto de líneas: las promos se traducen a
+ * los productos que las forman (con la composición vigente de la promo).
+ */
+async function stockMovements(
+  tx: Prisma.TransactionClient,
+  lines: { productId: string; quantity: number }[],
+) {
+  const components = await tx.productComponent.findMany({
+    where: { comboId: { in: lines.map((l) => l.productId) } },
+    include: { product: { select: { name: true } } },
+  });
+  const moves = new Map<string, { quantity: number; name?: string }>();
+  const add = (productId: string, quantity: number, name?: string) => {
+    const current = moves.get(productId);
+    moves.set(productId, { quantity: (current?.quantity ?? 0) + quantity, name: current?.name ?? name });
+  };
+  for (const line of lines) {
+    const parts = components.filter((c) => c.comboId === line.productId);
+    if (parts.length === 0) add(line.productId, line.quantity);
+    else for (const c of parts) add(c.productId, c.quantity * line.quantity, c.product.name);
+  }
+  return moves;
+}
+
 export async function createOrder(input: OrderInput): Promise<ActionResult<{ number: number }>> {
   const authz = await authorize("ORDER_CREATE");
   if (!authz.ok) return authz;
@@ -43,13 +68,16 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ num
         return { productId: p.id, productName: p.name, unitPrice: p.price, quantity, lineTotal };
       });
 
-      // Todas las ventas descuentan stock de producto terminado; la receta solo sirve para costeo.
-      for (const line of lines) {
+      // Las ventas descuentan stock de producto terminado; las promos, el de sus productos.
+      const names = new Map(lines.map((l) => [l.productId, l.productName]));
+      for (const [productId, move] of await stockMovements(tx, lines)) {
         const { count } = await tx.product.updateMany({
-          where: { id: line.productId, stock: { gte: line.quantity } },
-          data: { stock: { decrement: line.quantity } },
+          where: { id: productId, stock: { gte: move.quantity } },
+          data: { stock: { decrement: move.quantity } },
         });
-        if (count === 0) throw new BusinessError(`Stock insuficiente de "${line.productName}".`);
+        if (count === 0) {
+          throw new BusinessError(`Stock insuficiente de "${move.name ?? names.get(productId)}".`);
+        }
       }
 
       const fee = new Prisma.Decimal(deliveryFee).toDecimalPlaces(2);
@@ -104,10 +132,11 @@ export async function updateOrderStatus(input: {
       if (count === 0) throw new BusinessError("El pedido fue modificado por otro usuario.");
 
       if (status === "CANCELADO") {
-        for (const item of order.items) {
+        // Si la promo cambió de composición, se repone según la composición actual.
+        for (const [productId, move] of await stockMovements(tx, order.items)) {
           await tx.product.update({
-            where: { id: item.productId },
-            data: { stock: { increment: item.quantity } },
+            where: { id: productId },
+            data: { stock: { increment: move.quantity } },
           });
         }
       }

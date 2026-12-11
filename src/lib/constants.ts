@@ -20,6 +20,12 @@ export const INGREDIENT_KIND_LABEL: Record<IngredientKind, string> = {
   SERVICIO: "Servicio",
 };
 
+/** Etiqueta de un renglón de costo, que también puede ser una sub-receta. */
+export const COST_LINE_KIND_LABEL: Record<IngredientKind | "RECETA", string> = {
+  ...INGREDIENT_KIND_LABEL,
+  RECETA: "Receta",
+};
+
 // Solo lo que es físico se descuenta del stock al vender.
 export const STOCKED_INGREDIENT_KINDS: readonly IngredientKind[] = ["INSUMO", "PACKAGING"];
 
