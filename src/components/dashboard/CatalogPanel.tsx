@@ -118,6 +118,7 @@ export function CatalogPanel({ products, ingredients, recipes, rules, canWrite }
         categories={categories}
         ingredients={ingredients}
         recipes={recipes}
+        products={products}
         rules={rules}
         onClose={() => setEditing(null)}
       />

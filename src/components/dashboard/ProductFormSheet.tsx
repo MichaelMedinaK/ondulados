@@ -1,21 +1,15 @@
 "use client";
 
 import { Plus, Trash2 } from "lucide-react";
-import { useMemo, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { saveProduct } from "@/actions/stock";
-import { INGREDIENT_KIND_LABEL } from "@/lib/constants";
-import {
-  computeRecipeCost,
-  priceBreakdown,
-  suggestPrice,
-  type IngredientCost,
-  type PricingRules,
-} from "@/lib/costing";
+import { productMetrics, suggestPrice, type PricingRules } from "@/lib/costing";
 import { formatCurrency } from "@/lib/format";
 import type { IngredientDTO, ProductDTO, RecipeDTO } from "@/types";
 import { Sheet } from "@/components/ui/Sheet";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
+import { itemsFromRows, RecipeItemsEditor, rowsFromItems, useRecipePreview } from "./RecipeItemsEditor";
 
 interface FormValues {
   name: string;
@@ -25,6 +19,12 @@ interface FormValues {
   price: string;
   isActive: boolean;
   autoPrice: boolean;
+  packUnits: string;
+  targetMarginPercent: string;
+  manualCost: string;
+  priceWholesale: string;
+  priceFrozenStores: string;
+  priceMercadoPago: string;
 }
 
 const EMPTY: FormValues = {
@@ -35,7 +35,15 @@ const EMPTY: FormValues = {
   price: "",
   isActive: true,
   autoPrice: false,
+  packUnits: "1",
+  targetMarginPercent: "",
+  manualCost: "",
+  priceWholesale: "",
+  priceFrozenStores: "",
+  priceMercadoPago: "",
 };
+
+const text = (n: number | null) => (n === null ? "" : String(n));
 
 const toForm = (p: ProductDTO): FormValues => ({
   name: p.name,
@@ -45,10 +53,27 @@ const toForm = (p: ProductDTO): FormValues => ({
   price: String(p.price),
   isActive: p.isActive,
   autoPrice: p.autoPrice,
+  packUnits: String(p.packUnits),
+  targetMarginPercent: text(p.targetMarginPercent),
+  manualCost: text(p.manualCost),
+  priceWholesale: text(p.priceWholesale),
+  priceFrozenStores: text(p.priceFrozenStores),
+  priceMercadoPago: text(p.priceMercadoPago),
 });
 
-interface RecipeRow {
-  ingredientId: string;
+// Los campos opcionales vacíos se guardan como null; "" llegaría como 0.
+const optionalNumber = (value: string) => (value.trim() === "" ? null : Number(value));
+
+type CostMode = "manual" | "recipe" | "combo";
+
+const MODE_LABEL: Record<CostMode, string> = {
+  manual: "Costo manual (ej. reventa)",
+  recipe: "Receta con insumos",
+  combo: "Promo armada con otros productos",
+};
+
+interface ComboRow {
+  productId: string;
   quantity: string;
 }
 
@@ -58,6 +83,7 @@ interface Props {
   categories: string[];
   ingredients: IngredientDTO[];
   recipes: RecipeDTO[];
+  products: ProductDTO[];
   rules: PricingRules;
   onClose: () => void;
 }
@@ -81,16 +107,20 @@ function ProductForm({
   categories,
   ingredients,
   recipes,
+  products,
   rules,
   onClose,
 }: Omit<Props, "target"> & { product: ProductDTO | null }) {
   const current = product ? recipes.find((r) => r.productId === product.id) : undefined;
 
   const [values, setValues] = useState<FormValues>(product ? toForm(product) : EMPTY);
+  const [mode, setMode] = useState<CostMode>(
+    product && product.components.length > 0 ? "combo" : current ? "recipe" : "manual",
+  );
   const [yieldQty, setYieldQty] = useState(String(current?.yieldQty ?? 1));
-  const [baseRecipeId, setBaseRecipeId] = useState(current?.baseRecipeId ?? "");
-  const [rows, setRows] = useState<RecipeRow[]>(
-    current?.items.map((i) => ({ ingredientId: i.ingredientId, quantity: String(i.quantity) })) ?? [],
+  const [rows, setRows] = useState(() => rowsFromItems(current?.items));
+  const [comboRows, setComboRows] = useState<ComboRow[]>(
+    () => product?.components.map((c) => ({ productId: c.productId, quantity: String(c.quantity) })) ?? [],
   );
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
@@ -98,51 +128,64 @@ function ProductForm({
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setValues((v) => ({ ...v, [key]: value }));
-  const setRow = (index: number, patch: Partial<RecipeRow>) =>
-    setRows((rs) => rs.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  const setComboRow = (index: number, patch: Partial<ComboRow>) =>
+    setComboRows((rs) => rs.map((r, i) => (i === index ? { ...r, ...patch } : r)));
 
-  const available = useMemo(() => ingredients.filter((i) => i.isActive), [ingredients]);
-  const baseOptions = recipes.filter((r) => !r.productId);
-  const costMap = useMemo(
-    () =>
-      new Map<string, IngredientCost>(
-        ingredients.map((i) => [
-          i.id,
-          { id: i.id, name: i.name, unit: i.unit, kind: i.kind, packSize: i.packSize, packPrice: i.packPrice },
-        ]),
-      ),
-    [ingredients],
+  const items = itemsFromRows(rows);
+  const components = comboRows
+    .filter((r) => r.productId && Number(r.quantity) > 0)
+    .map((r) => ({ productId: r.productId, quantity: Number(r.quantity) }));
+  const { cost, error: cycleError } = useRecipePreview(
+    ingredients,
+    recipes,
+    { yieldQty: Number(yieldQty) || 1, items },
+    current?.id,
   );
 
-  const items = rows
-    .filter((r) => r.ingredientId && Number(r.quantity) > 0)
-    .map((r) => ({ ingredientId: r.ingredientId, quantity: Number(r.quantity) }));
-  const base = baseOptions.find((r) => r.id === baseRecipeId);
-  const hasRecipe = items.length > 0 || !!base;
+  // Las promos solo pueden armarse con productos comunes.
+  const comboOptions = products.filter((p) => p.id !== product?.id && p.components.length === 0);
 
-  const cost = computeRecipeCost(
-    {
-      yieldQty: Number(yieldQty) || 1,
-      items,
-      base: base && { yieldQty: base.yieldQty, items: base.items },
-    },
-    costMap,
-  );
-  const unitCost = hasRecipe ? cost.unitCost : null;
-  const suggestedPrice = hasRecipe ? suggestPrice(cost.unitCost, rules) : null;
-  const effectivePrice =
-    values.autoPrice && suggestedPrice !== null ? suggestedPrice : Number(values.price) || 0;
-  const margin = unitCost !== null ? priceBreakdown(effectivePrice, unitCost) : null;
+  let unitCost: number | null = null;
+  if (mode === "recipe" && items.length > 0) {
+    unitCost = cost.unitCost;
+  } else if (mode === "combo" && components.length > 0) {
+    const costs = components.map((c) => {
+      const part = products.find((p) => p.id === c.productId)?.unitCost;
+      return part === null || part === undefined ? null : part * c.quantity;
+    });
+    unitCost = costs.includes(null) ? null : costs.reduce<number>((sum, v) => sum + v!, 0);
+  } else if (mode === "manual") {
+    unitCost = optionalNumber(values.manualCost);
+  }
+
+  const targetMargin = optionalNumber(values.targetMarginPercent);
+  const packUnits = Number(values.packUnits) || 1;
+  const suggested = unitCost !== null ? suggestPrice(unitCost, rules, targetMargin) : null;
+  const effectivePrice = values.autoPrice && suggested !== null ? suggested : Number(values.price) || 0;
+  const metrics =
+    unitCost !== null && suggested !== null ? productMetrics(effectivePrice, unitCost, suggested, packUnits) : null;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(undefined);
     startTransition(async () => {
       const res = await saveProduct({
-        ...values,
         id: product?.id,
+        name: values.name,
+        sku: values.sku,
+        category: values.category,
+        unit: values.unit,
         price: effectivePrice,
-        recipe: hasRecipe ? { yieldQty: Number(yieldQty), baseRecipeId: baseRecipeId || null, items } : null,
+        isActive: values.isActive,
+        autoPrice: values.autoPrice,
+        packUnits: Number(values.packUnits),
+        targetMarginPercent: targetMargin,
+        manualCost: mode === "manual" ? optionalNumber(values.manualCost) : null,
+        priceWholesale: optionalNumber(values.priceWholesale),
+        priceFrozenStores: optionalNumber(values.priceFrozenStores),
+        priceMercadoPago: optionalNumber(values.priceMercadoPago),
+        recipe: mode === "recipe" && items.length > 0 ? { yieldQty: Number(yieldQty), items } : null,
+        components: mode === "combo" ? components : [],
       });
       if (!res.ok) return setError(res.error);
       toast.success(product ? "Producto actualizado." : "Producto creado.");
@@ -167,9 +210,9 @@ function ProductForm({
             min={0}
             step="0.01"
             required
-            disabled={values.autoPrice && suggestedPrice !== null}
+            disabled={values.autoPrice && suggested !== null}
             className="input"
-            value={values.autoPrice && suggestedPrice !== null ? suggestedPrice : values.price}
+            value={values.autoPrice && suggested !== null ? suggested : values.price}
             onChange={(e) => set("price", e.target.value)}
           />
         </div>
@@ -191,138 +234,205 @@ function ProductForm({
       </div>
 
       <section className="space-y-3 rounded-lg border-2 border-fg/15 p-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-extrabold">Ingredientes</h3>
-            <p className="text-xs text-fg/70">
-              Cuánto lleva de cada uno. El costo se calcula con el precio de tus materias primas.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn-secondary shrink-0"
-            onClick={() => setRows((rs) => [...rs, { ingredientId: "", quantity: "" }])}
-          >
-            <Plus aria-hidden="true" className="h-4 w-4" />
-            Agregar
-          </button>
+        <div>
+          <label htmlFor="p-mode" className="label">¿Cómo se calcula el costo?</label>
+          <select id="p-mode" className="input" value={mode} onChange={(e) => setMode(e.target.value as CostMode)}>
+            {(Object.keys(MODE_LABEL) as CostMode[]).map((m) => (
+              <option key={m} value={m}>{MODE_LABEL[m]}</option>
+            ))}
+          </select>
         </div>
 
-        {available.length === 0 && (
-          <p className="text-xs font-semibold text-fg/80">
-            Primero carga tus materias primas en la pestaña Recetas.
-          </p>
+        {mode === "manual" && (
+          <div>
+            <label htmlFor="p-manual-cost" className="label">Costo por unidad (opcional)</label>
+            <input
+              id="p-manual-cost"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              className="input"
+              value={values.manualCost}
+              onChange={(e) => set("manualCost", e.target.value)}
+            />
+          </div>
         )}
 
-        <ul className="space-y-2">
-          {rows.map((row, index) => {
-            const ingredient = ingredients.find((i) => i.id === row.ingredientId);
-            const lineCost = ingredient ? ingredient.unitCost * (Number(row.quantity) || 0) : 0;
-            const taken = new Set(rows.filter((_, i) => i !== index).map((r) => r.ingredientId));
-            return (
-              <li key={index} className="flex flex-wrap items-end gap-2">
-                <div className="min-w-[8rem] flex-1">
-                  <label htmlFor={`p-ing-${index}`} className="sr-only">Ingrediente</label>
-                  <select
-                    id={`p-ing-${index}`}
-                    className="input"
-                    value={row.ingredientId}
-                    onChange={(e) => setRow(index, { ingredientId: e.target.value })}
-                  >
-                    <option value="">Elegir ingrediente...</option>
-                    {available
-                      .filter((i) => !taken.has(i.id) || i.id === row.ingredientId)
-                      .map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name} ({INGREDIENT_KIND_LABEL[i.kind]} · {formatCurrency(i.unitCost)}/{i.unit})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-                <div className="w-28">
-                  <label htmlFor={`p-qty-${index}`} className="sr-only">Cantidad</label>
-                  <input
-                    id={`p-qty-${index}`}
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    step="0.001"
-                    placeholder={ingredient?.unit ?? "cant."}
-                    className="input"
-                    value={row.quantity}
-                    onChange={(e) => setRow(index, { quantity: e.target.value })}
-                  />
-                </div>
-                <p className="w-24 pb-2 text-right text-sm font-bold tabular-nums">{formatCurrency(lineCost)}</p>
-                <button
-                  type="button"
-                  className="btn-icon border-2 border-fg/40 text-danger"
-                  aria-label={`Quitar ${ingredient?.name ?? "ingrediente"}`}
-                  onClick={() => setRows((rs) => rs.filter((_, i) => i !== index))}
-                >
-                  <Trash2 aria-hidden="true" className="h-4 w-4" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        {mode === "recipe" && (
+          <>
+            <RecipeItemsEditor
+              idPrefix="p"
+              rows={rows}
+              onChange={setRows}
+              ingredients={ingredients}
+              recipes={recipes}
+              selfId={current?.id}
+              cost={cost}
+              title="Insumos y sub-recetas"
+              emptyText="Agregá insumos o recetas intermedias. El costo usa el precio de tus materias primas."
+            />
+            {cycleError && <p role="alert" className="alert-error">{cycleError}</p>}
+            {rows.length > 0 && (
+              <div>
+                <label htmlFor="p-yield" className="label">Unidades que rinde esta cantidad</label>
+                <input
+                  id="p-yield"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  step={1}
+                  required
+                  className="input"
+                  value={yieldQty}
+                  onChange={(e) => setYieldQty(e.target.value)}
+                />
+                <p className="mt-1 text-xs text-fg/70">
+                  Deja 1 si las cantidades son para una unidad. Si cargas un lote (ej. 50 tequeños), indica 50.
+                </p>
+              </div>
+            )}
+            {items.length > 0 && (
+              <p className="text-xs font-semibold text-fg/80">
+                Con receta, cada venta descuenta los insumos en lugar del stock del producto.
+              </p>
+            )}
+          </>
+        )}
 
-        {rows.length > 0 && (
+        {mode === "combo" && (
+          <section className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-extrabold">Productos de la promo</h3>
+              <button
+                type="button"
+                className="btn-secondary shrink-0"
+                onClick={() => setComboRows((rs) => [...rs, { productId: "", quantity: "1" }])}
+              >
+                <Plus aria-hidden="true" className="h-4 w-4" />
+                Agregar
+              </button>
+            </div>
+            {comboRows.length === 0 && (
+              <p className="text-sm text-fg/70">Cada venta descuenta el stock de los productos que agregues.</p>
+            )}
+            <ul className="space-y-2">
+              {comboRows.map((row, index) => {
+                const taken = new Set(comboRows.filter((_, i) => i !== index).map((r) => r.productId));
+                return (
+                  <li key={index} className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-[8rem] flex-1">
+                      <label htmlFor={`p-comp-${index}`} className="sr-only">Producto</label>
+                      <select
+                        id={`p-comp-${index}`}
+                        className="input"
+                        value={row.productId}
+                        onChange={(e) => setComboRow(index, { productId: e.target.value })}
+                      >
+                        <option value="">Elegir producto...</option>
+                        {comboOptions
+                          .filter((p) => !taken.has(p.id))
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>{p.name}</option>
+                          ))}
+                      </select>
+                    </div>
+                    <div className="w-24">
+                      <label htmlFor={`p-comp-qty-${index}`} className="sr-only">Cantidad</label>
+                      <input
+                        id={`p-comp-qty-${index}`}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        step={1}
+                        className="input"
+                        value={row.quantity}
+                        onChange={(e) => setComboRow(index, { quantity: e.target.value })}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-icon border-2 border-fg/40 text-danger"
+                      aria-label="Quitar producto de la promo"
+                      onClick={() => setComboRows((rs) => rs.filter((_, i) => i !== index))}
+                    >
+                      <Trash2 aria-hidden="true" className="h-4 w-4" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-lg border-2 border-fg/15 p-3">
+        <h3 className="text-sm font-extrabold">Precios y presentación</h3>
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="p-yield" className="label">Unidades que rinde esta cantidad</label>
+            <label htmlFor="p-pack" className="label">Unidades por presentación</label>
             <input
-              id="p-yield"
+              id="p-pack"
               type="number"
               inputMode="numeric"
               min={1}
               step={1}
               required
               className="input"
-              value={yieldQty}
-              onChange={(e) => setYieldQty(e.target.value)}
+              value={values.packUnits}
+              onChange={(e) => set("packUnits", e.target.value)}
             />
-            <p className="mt-1 text-xs text-fg/70">
-              Deja 1 si las cantidades son para una unidad. Si cargas un lote (ej. 50 tequeños), indica 50.
-            </p>
           </div>
-        )}
-
-        {baseOptions.length > 0 && (
           <div>
-            <label htmlFor="p-base" className="label">Receta base (opcional)</label>
-            <select id="p-base" className="input" value={baseRecipeId} onChange={(e) => setBaseRecipeId(e.target.value)}>
-              <option value="">Sin base</option>
-              {baseOptions.map((r) => (
-                <option key={r.id} value={r.id}>{r.name} (rinde {r.yieldQty})</option>
-              ))}
-            </select>
+            <label htmlFor="p-margin" className="label">% de ganancia (opcional)</label>
+            <input
+              id="p-margin"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              placeholder={`${rules.markupPercent} (global)`}
+              className="input"
+              value={values.targetMarginPercent}
+              onChange={(e) => set("targetMarginPercent", e.target.value)}
+            />
           </div>
-        )}
-
-        {hasRecipe && (
-          <p className="text-xs font-semibold text-fg/80">
-            Con receta, cada venta descuenta los ingredientes en lugar del stock del producto.
-          </p>
-        )}
+          <div>
+            <label htmlFor="p-wholesale" className="label">Mayorista</label>
+            <input id="p-wholesale" type="number" inputMode="decimal" min={0} step="0.01" className="input" value={values.priceWholesale} onChange={(e) => set("priceWholesale", e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="p-frozen" className="label">Tiendas de congelados</label>
+            <input id="p-frozen" type="number" inputMode="decimal" min={0} step="0.01" className="input" value={values.priceFrozenStores} onChange={(e) => set("priceFrozenStores", e.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="p-mp" className="label">Mercado Pago</label>
+            <input id="p-mp" type="number" inputMode="decimal" min={0} step="0.01" className="input" value={values.priceMercadoPago} onChange={(e) => set("priceMercadoPago", e.target.value)} />
+          </div>
+        </div>
       </section>
 
-      {unitCost !== null && suggestedPrice !== null ? (
+      {unitCost !== null && suggested !== null && metrics ? (
         <section className="space-y-2 rounded-lg bg-fg/10 p-3">
           <dl className="space-y-1 text-sm font-semibold">
             <div className="flex justify-between gap-2">
-              <dt className="text-fg/70">Costo por unidad (receta)</dt>
+              <dt className="text-fg/70">Costo por unidad</dt>
               <dd className="tabular-nums">{formatCurrency(unitCost)}</dd>
             </div>
             <div className="flex justify-between gap-2">
               <dt className="text-fg/70">Precio sugerido</dt>
-              <dd className="tabular-nums">{formatCurrency(suggestedPrice)}</dd>
+              <dd className="tabular-nums">{formatCurrency(suggested)}</dd>
             </div>
-            {margin && (
+            <div className="flex justify-between gap-2">
+              <dt className="text-fg/70">Ganancia por unidad</dt>
+              <dd className="tabular-nums">
+                {formatCurrency(metrics.profit)} ({metrics.profitPercent}% sobre el costo)
+              </dd>
+            </div>
+            {packUnits > 1 && (
               <div className="flex justify-between gap-2">
-                <dt className="text-fg/70">Ganancia por unidad</dt>
-                <dd className="tabular-nums">
-                  {formatCurrency(margin.profit)} ({margin.marginPercent}% de margen)
-                </dd>
+                <dt className="text-fg/70">Valor por unidad de la presentación</dt>
+                <dd className="tabular-nums">{formatCurrency(metrics.unitValue)}</dd>
               </div>
             )}
           </dl>
@@ -333,15 +443,14 @@ function ProductForm({
               checked={values.autoPrice}
               onChange={(e) => set("autoPrice", e.target.checked)}
             />
-            Calcular el precio solo desde la receta
+            Calcular el precio solo desde el costo
           </label>
         </section>
       ) : (
         <p className="rounded-lg bg-fg/10 px-3 py-2 text-xs font-semibold text-fg/80">
-          Sin ingredientes cargados: el precio es manual.
+          Sin costo calculable: el precio es manual.
         </p>
       )}
-
       <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold">
         <input type="checkbox" className="h-5 w-5 accent-primary" checked={values.isActive} onChange={(e) => set("isActive", e.target.checked)} />
         Disponible para la venta

@@ -274,9 +274,8 @@ function RecipesSection({
                   <div className="min-w-0">
                     <p className="font-bold leading-tight">{r.name}</p>
                     <p className="text-xs font-semibold text-fg/70">
-                      Rinde {r.yieldQty} · {r.productName ?? "Receta base"}
-                      {r.baseRecipeName && ` · hereda ${r.baseRecipeName}`}
-                      {r.variantCount > 0 && ` · ${r.variantCount} variante${r.variantCount > 1 ? "s" : ""}`}
+                      Rinde {r.yieldQty} · {r.productName ?? "Receta intermedia"}
+                      {r.usedInCount > 0 && ` · usada en ${r.usedInCount} receta${r.usedInCount > 1 ? "s" : ""}`}
                     </p>
                   </div>
                   {product?.autoPrice && <span className="badge bg-amber text-brown">Precio automático</span>}
@@ -314,8 +313,8 @@ function RecipesSection({
                     <button
                       className="btn-icon border-2 border-fg/40 text-danger"
                       aria-label={`Eliminar ${r.name}`}
-                      disabled={r.variantCount > 0}
-                      title={r.variantCount > 0 ? "Otras recetas la usan como base" : undefined}
+                      disabled={r.usedInCount > 0}
+                      title={r.usedInCount > 0 ? "Otras recetas la usan como ingrediente" : undefined}
                       onClick={() => setRemoving(r)}
                     >
                       <Trash2 aria-hidden="true" className="h-4 w-4" />
