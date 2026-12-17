@@ -15,7 +15,7 @@ import {
 import type { ActionResult } from "@/types";
 import type { RoleName } from "@/lib/permissions";
 
-const USERS_PATH = "/admin/usuarios";
+const USERS_PATH = "/gestion/admin/usuarios";
 const SELF_CHANGE_ERROR = "No puedes modificar tu propio rol ni desactivar tu propia cuenta.";
 
 const hasPrismaCode = (error: unknown, code: string) =>

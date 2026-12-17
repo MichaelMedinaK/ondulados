@@ -6,7 +6,7 @@ import { UsersPanel } from "@/components/admin/UsersPanel";
 
 export default async function UsersPage() {
   const authz = await authorizeAdmin();
-  if (!authz.ok) redirect("/");
+  if (!authz.ok) redirect("/gestion");
 
   return (
     <AdminShell name={authz.user.name} section="users">

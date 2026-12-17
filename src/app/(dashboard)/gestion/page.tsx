@@ -14,11 +14,12 @@ import {
   getProducts,
   getRecipes,
   getStaff,
+  getStockItems,
 } from "@/lib/queries";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { EmptyState } from "@/components/ui/EmptyState";
 
-export default async function HomePage() {
+export default async function ManagementPage() {
   const access = await getCurrentAccess();
   if (!access.ok) {
     if (access.reason === "anonymous") redirect("/login");
@@ -43,7 +44,7 @@ export default async function HomePage() {
   }
 
   const { name, role, permissions } = access.user;
-  if (role === "ADMIN") redirect("/admin/usuarios");
+  if (role === "ADMIN") redirect("/gestion/admin/pedidos");
 
   const canReadStock = hasPermission(permissions, "STOCK_READ");
   const canSell = hasPermission(permissions, "ORDER_CREATE");
@@ -52,8 +53,9 @@ export default async function HomePage() {
   const canEditSchedule = SCHEDULE_EDITOR_ROLES.includes(role);
 
   // Solo se consulta lo que el rol puede ver.
-  const [products, orders, stats, ingredients, recipes, pricingRules, schedule, staff] = await Promise.all([
+  const [products, stockItems, orders, stats, ingredients, recipes, pricingRules, schedule, staff] = await Promise.all([
     canReadStock || canSell ? getProducts() : [],
+    canReadStock ? getStockItems() : [],
     canReadOrders ? getOrders() : [],
     canReadOrders ? getDashboardStats() : null,
     canReadStock ? getIngredients() : [],
@@ -68,6 +70,7 @@ export default async function HomePage() {
       user={{ name, role }}
       permissions={permissions}
       products={products}
+      stockItems={stockItems}
       orders={orders}
       stats={stats}
       ingredients={ingredients}

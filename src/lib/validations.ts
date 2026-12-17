@@ -138,13 +138,7 @@ export const productSchema = z.object({
     .nullish()
     .transform((v) => v ?? null),
   manualCost: optionalMoney,
-  // Cantidad disponible; si se omite, el stock no se toca.
-  stock: z.coerce
-    .number()
-    .int("El stock debe ser un número entero.")
-    .min(0, "El stock no puede ser negativo.")
-    .max(1_000_000)
-    .optional(),
+  stockItemId: nullableId,
   priceWholesale: optionalMoney,
   priceFrozenStores: optionalMoney,
   priceMercadoPago: optionalMoney,
@@ -167,15 +161,26 @@ export const productSchema = z.object({
 }).refine(({ recipe, components }) => !(recipe && components.length > 0), {
   path: ["components"],
   message: "Una promo se arma con productos, no con una receta.",
+}).refine(({ components, stockItemId }) => components.length > 0 ? !stockItemId : !!stockItemId, {
+  path: ["stockItemId"],
+  message: "Vincula un artículo de stock a la presentación; las promos usan sus componentes.",
+});
+
+const minStock = z.coerce.number().int("El mínimo debe ser entero.").min(0, "El mínimo no puede ser negativo.").max(Number.MAX_SAFE_INTEGER);
+
+export const stockItemSchema = z.object({
+  name: z.string().trim().min(2, "Ingresa el nombre del artículo.").max(120),
+  stock: z.coerce.number().int("El stock debe ser entero.").min(0, "El stock no puede ser negativo.").max(1_000_000),
+  minStock,
 });
 
 export const setMinStockSchema = z.object({
-  productId: z.string().min(1),
-  minStock: z.coerce.number().int("El mínimo debe ser entero.").min(0, "El mínimo no puede ser negativo.").max(1_000_000),
+  stockItemId: z.string().min(1),
+  minStock,
 });
 
 export const adjustStockSchema = z.object({
-  productId: z.string().min(1),
+  stockItemId: z.string().min(1),
   delta: z.coerce
     .number()
     .int("La cantidad debe ser entera.")
@@ -227,8 +232,10 @@ export const pricingSettingsSchema = z.object({
     .max(100_000),
 });
 
+const customerName = z.string().trim().min(2, "Ingresa el nombre del cliente.").max(100);
+
 export const orderSchema = z.object({
-  customerName: z.string().trim().min(2, "Ingresa el nombre del cliente.").max(100),
+  customerName,
   customerPhone: optionalText(30),
   paymentMethod: z.enum(PAYMENT_METHODS, { message: "Selecciona un método de pago." }),
   deliveryFee: z.coerce.number().min(0, "El envío no puede ser negativo.").max(10_000_000),
@@ -251,6 +258,21 @@ export const orderSchema = z.object({
 }).refine(({ address, deliveryFee }) => address !== null || deliveryFee === 0, {
   path: ["deliveryFee"],
   message: "El retiro en local no tiene costo de envío.",
+});
+
+export const MAX_WEB_ORDER_LINES = 30;
+
+export const webOrderSchema = z.object({
+  customerName,
+  customerPhone: z.string().trim().max(30)
+    .transform((value) => value.replace(/[\s()-]/g, ""))
+    .pipe(z.string().regex(/^\+[1-9]\d{7,14}$/, "Ingresa tu WhatsApp con código de país, por ejemplo +54 9 11 1234 5678.")),
+  deliveryZone: z.string().trim().min(2, "Ingresa tu barrio o localidad.").max(80).nullable(),
+  items: z.array(z.object({
+    productId: z.string().min(1).max(64),
+    quantity: z.number().int().min(1).max(999),
+  })).min(1, "Agrega al menos un producto.").max(MAX_WEB_ORDER_LINES)
+    .refine((items) => new Set(items.map(({ productId }) => productId)).size === items.length, "No repitas productos en el pedido."),
 });
 
 const dateKey = z.string().refine(isValidDateKey, "Fecha inválida.");
@@ -281,8 +303,10 @@ export const weekSchema = z.object({ weekStart: dateKey });
 
 export type CreateUserInput = z.input<typeof createUserSchema>;
 export type ProductInput = z.input<typeof productSchema>;
+export type StockItemInput = z.input<typeof stockItemSchema>;
 export type SetMinStockInput = z.input<typeof setMinStockSchema>;
 export type OrderInput = z.input<typeof orderSchema>;
+export type WebOrderInput = z.input<typeof webOrderSchema>;
 export type IngredientInput = z.input<typeof ingredientSchema>;
 export type RecipeInput = z.input<typeof recipeSchema>;
 export type PricingSettingsInput = z.input<typeof pricingSettingsSchema>;

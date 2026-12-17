@@ -38,7 +38,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   if (!parsed.success) return { message: "Ingresa tu usuario y contraseña." };
 
   try {
-    await signIn("credentials", { ...parsed.data, redirectTo: "/" });
+    await signIn("credentials", { ...parsed.data, redirectTo: "/gestion" });
   } catch (error) {
     if (error instanceof AuthError) return loginFailure(error);
     throw error; // NEXT_REDIRECT

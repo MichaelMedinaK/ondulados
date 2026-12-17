@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, Clock, MapPin, Phone, StickyNote } from "lucide-react";
+import { Ban, Clock, MapPin, MessageCircle, Phone, StickyNote } from "lucide-react";
 import { useState, useTransition } from "react";
 import { updateOrderStatus } from "@/actions/orders";
 import { cn } from "@/lib/cn";
@@ -14,6 +14,7 @@ import {
   type OrderStatus,
 } from "@/lib/constants";
 import { elapsedMinutes, formatCurrency, formatElapsed, formatTime } from "@/lib/format";
+import { whatsappLink } from "@/lib/whatsapp";
 import type { OrderDTO } from "@/types";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Spinner } from "@/components/ui/Spinner";
@@ -22,8 +23,8 @@ import { ORDER_STATUS_UI, OrderStatusBadge, PAYMENT_ICON } from "./order-ui";
 
 const ADVANCE_LABEL: Partial<Record<OrderStatus, string>> = {
   EN_PREPARACION: "Pasar a preparación",
-  EN_CAMINO: "Enviar a reparto",
-  ENTREGADO: "Marcar entregado",
+  LISTO: "Marcar como listo",
+  FINALIZADO: "Finalizar pedido",
 };
 
 interface Props {
@@ -41,9 +42,12 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
   const advanceTo = next.find((s) => s !== "CANCELADO");
   const canCancel = next.includes("CANCELADO");
   const isActive = ACTIVE_ORDER_STATUSES.includes(o.status);
-  const PaymentIcon = PAYMENT_ICON[o.paymentMethod];
+  const PaymentIcon = o.paymentMethod ? PAYMENT_ICON[o.paymentMethod] : null;
   const AdvanceIcon = advanceTo ? ORDER_STATUS_UI[advanceTo].icon : null;
   const address = o.address;
+  const whatsapp = o.isWeb
+    ? whatsappLink(o.customerPhone, `Hola, te escribimos de Ondulados por tu pedido #${o.number} para coordinar la confirmación.`)
+    : null;
 
   const change = (status: OrderStatus) =>
     startTransition(async () => {
@@ -69,6 +73,7 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
         <div className="min-w-0">
           <p className="text-lg font-extrabold leading-tight">#{o.number}</p>
           <p className="truncate font-bold">{o.customerName}</p>
+          {o.isWeb && <span className="text-xs font-semibold text-fg/70">Pedido web</span>}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
           <OrderStatusBadge status={o.status} />
@@ -103,36 +108,37 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
               <span className="min-w-0 [overflow-wrap:anywhere]">{address.notes}</span>
             </p>
           )}
-          {o.customerPhone && (
-            <a href={`tel:${o.customerPhone}`} className="flex min-h-11 items-center gap-2 font-semibold text-fg underline underline-offset-2">
-              <Phone aria-hidden="true" className="h-4 w-4 shrink-0" />
-              {o.customerPhone}
-            </a>
-          )}
         </div>
       ) : (
         <div className="space-y-1 rounded-lg border border-border/10 px-3 py-2 text-sm">
           <p className="flex items-center gap-2 font-semibold">
             <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
-            Retiro en local
+            {o.deliveryZone ? `Delivery: ${o.deliveryZone}` : "Retiro en local"}
           </p>
-          {o.customerPhone && (
-            <a href={`tel:${o.customerPhone}`} className="flex min-h-11 items-center gap-2 font-semibold underline underline-offset-2">
-              <Phone aria-hidden="true" className="h-4 w-4 shrink-0" />
-              {o.customerPhone}
-            </a>
-          )}
         </div>
+      )}
+
+      {whatsapp ? (
+        <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="btn-secondary w-full">
+          <MessageCircle aria-hidden="true" className="h-4 w-4" />
+          WhatsApp {o.customerPhone}
+        </a>
+      ) : o.customerPhone && (
+        <a href={`tel:${o.customerPhone}`} className="flex min-h-11 items-center gap-2 font-semibold underline underline-offset-2">
+          <Phone aria-hidden="true" className="h-4 w-4" />
+          {o.customerPhone}
+        </a>
       )}
 
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-sm font-semibold text-fg/80">
-          <PaymentIcon aria-hidden="true" className="h-4 w-4" />
-          {PAYMENT_METHOD_LABEL[o.paymentMethod]}
+          {PaymentIcon && <PaymentIcon aria-hidden="true" className="h-4 w-4" />}
+          {o.paymentMethod ? PAYMENT_METHOD_LABEL[o.paymentMethod] : "Pago a coordinar"}
         </span>
         <span className="text-right">
           <span className="block text-xl font-extrabold tabular-nums">{formatCurrency(o.total)}</span>
           {o.deliveryFee > 0 && <span className="block text-xs text-fg/70">incluye envío {formatCurrency(o.deliveryFee)}</span>}
+          {o.deliveryZone && <span className="block text-xs text-fg/70">productos · envío a confirmar</span>}
         </span>
       </div>
 
@@ -141,7 +147,7 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
           {advanceTo && AdvanceIcon && (
             <button type="button" className="btn-primary h-12 flex-1" disabled={pending} onClick={() => change(advanceTo)}>
               {pending ? <Spinner /> : <AdvanceIcon aria-hidden="true" className="h-5 w-5" />}
-              {ADVANCE_LABEL[advanceTo]}
+              {o.isWeb && advanceTo === "EN_PREPARACION" ? "Confirmar y preparar" : ADVANCE_LABEL[advanceTo]}
             </button>
           )}
           {canCancel && (
@@ -162,7 +168,9 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
       <ConfirmDialog
         open={confirmCancel}
         title={`Cancelar pedido #${o.number}`}
-        description="El pedido pasará a Cancelado y el stock de sus productos se repondrá. Esta acción no se puede deshacer."
+        description={o.isWeb && o.status === "NUEVO"
+          ? "El pedido pasará a Cancelado sin modificar el stock. Esta acción no se puede deshacer."
+          : "El pedido pasará a Cancelado y el stock de sus productos se repondrá. Esta acción no se puede deshacer."}
         confirmLabel="Sí, cancelar pedido"
         pending={pending}
         onConfirm={() => change("CANCELADO")}

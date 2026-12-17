@@ -1,8 +1,8 @@
 export const ORDER_STATUSES = [
-  "RECIBIDO",
+  "NUEVO",
   "EN_PREPARACION",
-  "EN_CAMINO",
-  "ENTREGADO",
+  "LISTO",
+  "FINALIZADO",
   "CANCELADO",
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
@@ -32,10 +32,10 @@ export const STOCKED_INGREDIENT_KINDS: readonly IngredientKind[] = ["INSUMO", "P
 export const INGREDIENT_UNITS = ["g", "ml", "u", "h"] as const;
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
-  RECIBIDO: "Recibido",
+  NUEVO: "Nuevo",
   EN_PREPARACION: "En preparación",
-  EN_CAMINO: "En camino",
-  ENTREGADO: "Entregado",
+  LISTO: "Listo",
+  FINALIZADO: "Finalizado",
   CANCELADO: "Cancelado",
 };
 
@@ -45,19 +45,18 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
   TARJETA: "Tarjeta",
 };
 
-// Transiciones permitidas; ENTREGADO y CANCELADO son estados finales.
 export const ORDER_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
-  RECIBIDO: ["EN_PREPARACION", "CANCELADO"],
-  EN_PREPARACION: ["EN_CAMINO", "CANCELADO"],
-  EN_CAMINO: ["ENTREGADO", "CANCELADO"],
-  ENTREGADO: [],
+  NUEVO: ["EN_PREPARACION", "CANCELADO"],
+  EN_PREPARACION: ["LISTO", "CANCELADO"],
+  LISTO: ["FINALIZADO", "CANCELADO"],
+  FINALIZADO: [],
   CANCELADO: [],
 };
 
 export const ACTIVE_ORDER_STATUSES: readonly OrderStatus[] = [
-  "RECIBIDO",
+  "NUEVO",
   "EN_PREPARACION",
-  "EN_CAMINO",
+  "LISTO",
 ];
 
 export const DEFAULT_DELIVERY_FEE = 0;
@@ -76,11 +75,11 @@ export const DEFAULT_PRICING_RULES = {
 export const ORDER_WARN_MINUTES = 20;
 export const ORDER_LATE_MINUTES = 40;
 
-// Columnas del tablero de pedidos; "FINALIZADOS" agrupa entregados y cancelados.
+// Los cancelados se conservan en el historial sin abrir una columna adicional.
 export const BOARD_COLUMNS = [
-  { id: "RECIBIDO", label: "Recibidos", statuses: ["RECIBIDO"] },
+  { id: "NUEVO", label: "Nuevos", statuses: ["NUEVO"] },
   { id: "EN_PREPARACION", label: "En preparación", statuses: ["EN_PREPARACION"] },
-  { id: "EN_CAMINO", label: "En camino", statuses: ["EN_CAMINO"] },
-  { id: "FINALIZADOS", label: "Finalizados", statuses: ["ENTREGADO", "CANCELADO"] },
+  { id: "LISTO", label: "Listos", statuses: ["LISTO"] },
+  { id: "FINALIZADOS", label: "Finalizados", statuses: ["FINALIZADO", "CANCELADO"] },
 ] as const satisfies readonly { id: string; label: string; statuses: readonly OrderStatus[] }[];
 export type BoardColumnId = (typeof BOARD_COLUMNS)[number]["id"];

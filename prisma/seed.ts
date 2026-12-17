@@ -14,7 +14,7 @@ const DEMO_PRODUCTS = [
   { name: "Ondulado de dulce de leche", sku: "OND-003", category: "Dulce", price: 2800, stock: 4, minStock: 8 },
   { name: "Gaseosa 500 ml", sku: "BEB-001", category: "Bebidas", price: 1800, stock: 30, minStock: 12 },
   { name: "Agua mineral 500 ml", sku: "BEB-002", category: "Bebidas", price: 1500, stock: 0, minStock: 12 },
-  { name: "Combo familiar x6", sku: "CMB-001", category: "Combos", price: 14500, stock: 12, minStock: 3 },
+  { name: "Combo familiar x6", sku: "CMB-001", category: "Combos", price: 14500, stock: 12, minStock: 3, packUnits: 6 },
 ];
 
 async function main() {
@@ -47,8 +47,15 @@ async function main() {
   console.info(`Seed OK. Admin: ${email}`);
 
   if (process.env.SEED_DEMO_DATA === "true") {
-    for (const { sku, ...data } of DEMO_PRODUCTS) {
-      await prisma.product.upsert({ where: { sku }, update: {}, create: { sku, ...data } });
+    for (const { sku, stock, minStock, packUnits = 1, ...data } of DEMO_PRODUCTS) {
+      await prisma.product.upsert({
+        where: { sku },
+        update: {},
+        create: {
+          sku, ...data, packUnits,
+          stockItem: { create: { name: data.name, stock: stock * packUnits, minStock: minStock * packUnits } },
+        },
+      });
     }
     console.info(`Productos demo: ${DEMO_PRODUCTS.length}`);
   }

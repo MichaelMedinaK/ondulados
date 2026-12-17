@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { ACTIVE_ORDER_STATUSES, TIMEZONE } from "@/lib/constants";
 import { computeProductCosts, suggestPrice, unitCostOf } from "@/lib/costing";
 import { loadCoster, loadPricingRules, toProductCostInput } from "@/lib/costing-server";
+import { presentationAvailability, productStockInclude } from "@/lib/stock";
 import type {
   DashboardStats,
   IngredientDTO,
@@ -10,6 +11,7 @@ import type {
   ProductDTO,
   RecipeDTO,
   StaffDTO,
+  StockItemDTO,
   UserDTO,
   WeekScheduleDTO,
 } from "@/types";
@@ -91,17 +93,18 @@ function startOfTodayIn(timeZone: string) {
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
-  const [today, activeOrders] = await Promise.all([
+  const today = { createdAt: { gte: startOfTodayIn(TIMEZONE) }, status: { not: "CANCELADO" } } as const;
+  const [sales, ordersToday, activeOrders] = await Promise.all([
     prisma.order.aggregate({
-      where: { createdAt: { gte: startOfTodayIn(TIMEZONE) }, status: { not: "CANCELADO" } },
+      where: { ...today, paymentMethod: { not: null } },
       _sum: { total: true },
-      _count: true,
     }),
+    prisma.order.count({ where: today }),
     prisma.order.count({ where: { status: { in: [...ACTIVE_ORDER_STATUSES] } } }),
   ]);
   return {
-    salesToday: today._sum.total?.toNumber() ?? 0,
-    ordersToday: today._count,
+    salesToday: sales._sum.total?.toNumber() ?? 0,
+    ordersToday,
     activeOrders,
   };
 }
@@ -111,11 +114,8 @@ export async function getProducts(): Promise<ProductDTO[]> {
     prisma.product.findMany({
       orderBy: [{ isActive: "desc" }, { name: "asc" }],
       include: {
+        ...productStockInclude,
         recipe: { select: { id: true } },
-        components: {
-          orderBy: { product: { name: "asc" } },
-          include: { product: { select: { name: true, stock: true } } },
-        },
       },
     }),
     loadCoster(),
@@ -127,11 +127,7 @@ export async function getProducts(): Promise<ProductDTO[]> {
   return rows.map((p) => {
     const cost = costs.get(p.id) ?? null;
     const targetMarginPercent = p.targetMarginPercent?.toNumber() ?? null;
-    // Una promo alcanza para tantas unidades como permita su componente más escaso.
-    const stock =
-      p.components.length > 0
-        ? Math.min(...p.components.map((c) => Math.floor(c.product.stock / c.quantity)))
-        : p.stock;
+    const { available, lowStock } = presentationAvailability(p);
     return {
       id: p.id,
       name: p.name,
@@ -139,8 +135,9 @@ export async function getProducts(): Promise<ProductDTO[]> {
       category: p.category,
       unit: p.unit,
       price: p.price.toNumber(),
-      stock,
-      minStock: p.minStock,
+      available,
+      lowStock,
+      stockItemId: p.stockItemId,
       isActive: p.isActive,
       autoPrice: p.autoPrice,
       packUnits: p.packUnits,
@@ -159,6 +156,11 @@ export async function getProducts(): Promise<ProductDTO[]> {
       suggestedPrice: cost === null ? null : suggestPrice(cost, rules, targetMarginPercent),
     };
   });
+}
+
+export async function getStockItems(): Promise<StockItemDTO[]> {
+  const rows = await prisma.stockItem.findMany({ orderBy: [{ name: "asc" }, { id: "asc" }] });
+  return rows.map(({ stock, minStock, ...item }) => ({ ...item, stock: Number(stock), minStock: Number(minStock) }));
 }
 
 export async function getIngredients(): Promise<IngredientDTO[]> {
@@ -237,13 +239,15 @@ export async function getOrders(limit = 100): Promise<OrderDTO[]> {
     number: o.number,
     status: o.status,
     paymentMethod: o.paymentMethod,
+    isWeb: o.createdById === null,
+    deliveryZone: o.deliveryZone,
     customerName: o.customerName,
     customerPhone: o.customerPhone,
     subtotal: o.subtotal.toNumber(),
     deliveryFee: o.deliveryFee.toNumber(),
     total: o.total.toNumber(),
     createdAt: o.createdAt.toISOString(),
-    createdByName: o.createdBy.name,
+    createdByName: o.createdBy?.name ?? null,
     items: o.items.map((i) => ({
       id: i.id,
       productName: i.productName,

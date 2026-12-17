@@ -27,10 +27,10 @@ enum Permission {
 }
 
 enum OrderStatus {
-  RECIBIDO
+  NUEVO
   EN_PREPARACION
-  EN_CAMINO
-  ENTREGADO
+  LISTO
+  FINALIZADO
   CANCELADO
 }
 
@@ -151,14 +151,15 @@ model Product {
   category String?
   unit     String  @default("u")
   price    Decimal @db.Decimal(10, 2)
-  stock    Int     @default(0)
-  minStock Int     @default(0)
   isActive Boolean @default(true)
+
+  stockItemId String?
+  stockItem   StockItem? @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
 
   // Con autoPrice el precio se recalcula desde la receta según las pautas vigentes.
   autoPrice Boolean @default(false)
 
-  // Unidades que trae la presentación (x6, x12, x30…); solo para el valor por unidad.
+  // Unidades de stock que consume cada presentación (x6, x12, x30…).
   packUnits           Int      @default(1)
   // % de ganancia sobre el costo; null usa el de las pautas globales.
   targetMarginPercent Decimal? @db.Decimal(6, 2)
@@ -181,6 +182,16 @@ model Product {
   updatedAt DateTime @updatedAt
 
   @@index([isActive, name])
+  @@index([stockItemId])
+}
+
+model StockItem {
+  id        String @id @default(cuid())
+  name      String
+  stock     BigInt @default(0)
+  minStock  BigInt @default(0)
+  products  Product[]
+  movements OrderStockMovement[]
 }
 
 model ProductComponent {
@@ -199,18 +210,21 @@ model ProductComponent {
 model Order {
   id            String        @id @default(cuid())
   number        Int           @unique @default(autoincrement())
-  status        OrderStatus   @default(RECIBIDO)
-  paymentMethod PaymentMethod
+  status        OrderStatus   @default(NUEVO)
+  paymentMethod PaymentMethod?
   customerName  String
   customerPhone String?
   subtotal      Decimal       @db.Decimal(12, 2)
   deliveryFee   Decimal       @default(0) @db.Decimal(10, 2)
   total         Decimal       @db.Decimal(12, 2)
 
-  createdById String
-  createdBy   User   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  // Sin creador interno: solicitud del catálogo público.
+  createdById  String?
+  createdBy    User?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deliveryZone String?
 
   items           OrderItem[]
+  stockMovements  OrderStockMovement[]
   deliveryAddress DeliveryAddress?
 
   createdAt DateTime @default(now())
@@ -218,6 +232,17 @@ model Order {
 
   @@index([status, createdAt])
   @@index([createdById])
+}
+
+model OrderStockMovement {
+  orderId     String
+  stockItemId String
+  quantity    BigInt
+  order       Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  stockItem   StockItem @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+
+  @@id([orderId, stockItemId])
+  @@index([stockItemId])
 }
 
 // productName y unitPrice son snapshots: el historial no cambia si se edita el producto.

@@ -17,7 +17,11 @@ const FINISHED_LIMIT = 20;
 const statusesOf = (id: BoardColumnId) =>
   BOARD_COLUMNS.find((c) => c.id === id)!.statuses as readonly OrderStatus[];
 
-export function OrdersPanel({ orders, canUpdate }: { orders: OrderDTO[]; canUpdate: boolean }) {
+export function OrdersPanel({ orders, canUpdate, canUpdateWeb = false }: {
+  orders: OrderDTO[];
+  canUpdate: boolean;
+  canUpdateWeb?: boolean;
+}) {
   const router = useRouter();
   const now = useNow();
   const [refreshing, startRefresh] = useTransition();
@@ -29,7 +33,7 @@ export function OrdersPanel({ orders, canUpdate }: { orders: OrderDTO[]; canUpda
 
   // En móvil se muestra una columna a la vez; arranca en la primera que tenga pedidos.
   const [selected, setSelected] = useState<BoardColumnId>(
-    () => columns.find((c) => c.count > 0)?.id ?? "RECIBIDO",
+    () => columns.find((c) => c.count > 0)?.id ?? "NUEVO",
   );
 
   // Cocina y caja ven los pedidos nuevos sin recargar a mano.
@@ -68,7 +72,7 @@ export function OrdersPanel({ orders, canUpdate }: { orders: OrderDTO[]; canUpda
       </div>
 
       {orders.length === 0 ? (
-        <EmptyState icon={ClipboardList} title="Todavía no hay pedidos" description="Cuando registres una venta aparecerá acá." />
+        <EmptyState icon={ClipboardList} title="Todavía no hay pedidos" description="Acá aparecerán las solicitudes del catálogo web y las ventas internas." />
       ) : (
         <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 2xl:grid-cols-4">
           {columns.map((c) => (
@@ -84,7 +88,7 @@ export function OrdersPanel({ orders, canUpdate }: { orders: OrderDTO[]; canUpda
               ) : (
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3">
                   {c.items.map((o) => (
-                    <OrderCard key={o.id} order={o} canUpdate={canUpdate} now={now} />
+                    <OrderCard key={o.id} order={o} canUpdate={o.isWeb ? canUpdateWeb : canUpdate} now={now} />
                   ))}
                 </ul>
               )}

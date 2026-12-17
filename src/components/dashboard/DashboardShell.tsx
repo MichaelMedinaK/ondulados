@@ -16,6 +16,7 @@ import type {
   ProductDTO,
   RecipeDTO,
   StaffDTO,
+  StockItemDTO,
   WeekScheduleDTO,
 } from "@/types";
 import { Logo } from "@/components/brand/Logo";
@@ -49,6 +50,7 @@ interface Props {
   user: { name: string; role: RoleName };
   permissions: Permission[];
   products: ProductDTO[];
+  stockItems: StockItemDTO[];
   orders: OrderDTO[];
   stats: DashboardStats | null;
   ingredients: IngredientDTO[];
@@ -64,6 +66,7 @@ export function DashboardShell({
   user,
   permissions,
   products,
+  stockItems,
   orders,
   stats,
   ingredients,
@@ -90,7 +93,7 @@ export function DashboardShell({
   };
 
   const canReadStock = hasPermission(permissions, "STOCK_READ");
-  const lowStockCount = products.filter(isLowStock).length;
+  const lowStockCount = stockItems.filter(isLowStock).length;
   const lowIngredientCount = ingredients.filter(ingredientIsLow).length;
   const activeOrders = orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length;
 
@@ -176,7 +179,7 @@ export function DashboardShell({
             )}
             <ThemeToggle iconOnly={collapsed} className={cn("w-full", !collapsed && "justify-start px-3")} />
             <Link
-              href="/cuenta/contrasena"
+              href="/gestion/cuenta/contrasena"
               className={cn("btn-ghost w-full text-muted", collapsed ? "px-0" : "justify-start px-3")}
               aria-label="Mi contraseña"
               title="Mi contraseña"
@@ -214,7 +217,7 @@ export function DashboardShell({
           <div className="flex shrink-0 gap-2">
             <ThemeToggle iconOnly />
             <Link
-              href="/cuenta/contrasena"
+              href="/gestion/cuenta/contrasena"
               className="btn-icon text-muted hover:bg-fg/10"
               aria-label="Mi contraseña"
               title="Mi contraseña"
@@ -269,11 +272,12 @@ export function DashboardShell({
             {active === "catalog" && (
               <CatalogPanel
                 products={products}
+                stockItems={stockItems}
                 canWrite={hasPermission(permissions, "STOCK_WRITE")}
               />
             )}
             {active === "stock" && (
-              <StockPanel products={products} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
+              <StockPanel items={stockItems} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
             )}
             {active === "costing" && (
               <CostingPanel

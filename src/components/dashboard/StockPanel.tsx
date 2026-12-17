@@ -1,42 +1,48 @@
 "use client";
 
-import { Boxes, Search, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { Boxes, Plus, Search, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { useState, useTransition } from "react";
 import { adjustStock } from "@/actions/stock";
 import { cn } from "@/lib/cn";
-import { formatCurrency } from "@/lib/format";
-import type { ProductDTO } from "@/types";
+import type { StockItemDTO } from "@/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { useToast } from "@/components/ui/Toast";
-import { getStockLevel, isLowStock, productIcon, StockBadge } from "./product-ui";
-import { StockAdjustSheet } from "./StockAdjustSheet";
+import { getStockLevel, isLowStock, StockBadge } from "./product-ui";
+import { StockAdjustSheet, StockItemFormSheet } from "./StockAdjustSheet";
 
 interface Props {
-  products: ProductDTO[];
+  items: StockItemDTO[];
   canWrite: boolean;
 }
 
-export function StockPanel({ products, canWrite }: Props) {
+export function StockPanel({ items, canWrite }: Props) {
   const [query, setQuery] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
-  const [adjusting, setAdjusting] = useState<ProductDTO | null>(null);
+  const [adjusting, setAdjusting] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
-  const lowCount = products.filter(isLowStock).length;
+  const lowCount = items.filter(isLowStock).length;
 
   const q = query.trim().toLowerCase();
-  const visible = products.filter((p) => {
+  const visible = items.filter((p) => {
     if (onlyLow && !isLowStock(p)) return false;
-    return !q || [p.name, p.sku, p.category].some((v) => v?.toLowerCase().includes(q));
+    return p.name.toLowerCase().includes(q);
   });
 
   return (
     <section className="space-y-4" aria-labelledby="stock-title">
-      <div>
-        <h2 id="stock-title" className="text-2xl font-extrabold">Stock</h2>
-        <p className="text-sm font-semibold text-fg/70">
-          Cantidades de los productos del catálogo. Para agregar un producto nuevo, créalo en Catálogo.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="stock-title" className="text-2xl font-extrabold">Stock</h2>
+          <p className="text-sm font-semibold text-fg/70">Cargá las unidades físicas. Los paquetes, categorías y precios se configuran en Catálogo.</p>
+        </div>
+        {canWrite && (
+          <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
+            <Plus aria-hidden="true" className="h-5 w-5" />
+            Nuevo artículo
+          </button>
+        )}
       </div>
 
       <div className="flex flex-col gap-3 sm:flex-row">
@@ -46,9 +52,9 @@ export function StockPanel({ products, canWrite }: Props) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar producto o SKU"
+            placeholder="Buscar artículo"
             className="input pl-10"
-            aria-label="Buscar productos"
+            aria-label="Buscar artículos de stock"
           />
         </div>
         <button
@@ -65,8 +71,8 @@ export function StockPanel({ products, canWrite }: Props) {
       {visible.length === 0 ? (
         <EmptyState
           icon={Boxes}
-          title="No hay productos para mostrar"
-          description={products.length === 0 ? "Primero crea productos en Catálogo." : "Prueba con otra búsqueda o quita el filtro."}
+          title="No hay artículos para mostrar"
+          description={items.length === 0 ? "Cargá un artículo por cada tipo de unidad física que quieras controlar." : "Prueba con otra búsqueda o quita el filtro."}
         />
       ) : (
         <>
@@ -75,9 +81,8 @@ export function StockPanel({ products, canWrite }: Props) {
             <table className="w-full text-left text-sm">
               <thead className="border-b-2 border-fg/15 text-xs uppercase tracking-wide text-fg/70">
                 <tr>
-                  <th scope="col" className="px-4 py-3">Producto</th>
-                  <th scope="col" className="px-4 py-3">Precio</th>
-                  <th scope="col" className="px-4 py-3">Stock</th>
+                  <th scope="col" className="px-4 py-3">Artículo</th>
+                  <th scope="col" className="px-4 py-3">Unidades</th>
                   <th scope="col" className="px-4 py-3">Estado</th>
                   {canWrite && <th scope="col" className="px-4 py-3 text-right">Acciones</th>}
                 </tr>
@@ -85,39 +90,20 @@ export function StockPanel({ products, canWrite }: Props) {
               <tbody className="divide-y-2 divide-fg/10">
                 {visible.map((p) => {
                   const level = getStockLevel(p);
-                  const Icon = productIcon(p.category);
                   return (
-                    <tr key={p.id} className={cn(level === "low" || level === "out" ? "bg-danger/10" : "", !p.isActive && "opacity-60")}>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-3">
-                          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-fg/10">
-                            <Icon aria-hidden="true" className="h-5 w-5" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-bold">{p.name}</p>
-                            <p className="text-xs text-fg/70">{[p.category, p.sku].filter(Boolean).join(" · ") || "Sin categoría"}</p>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-base font-bold tabular-nums">
-                        {formatCurrency(p.price)}
-                        {p.unitCost !== null && (
-                          <span className="block text-xs font-semibold text-fg/70">
-                            costo {formatCurrency(p.unitCost)}
-                          </span>
-                        )}
-                      </td>
+                    <tr key={p.id} className={cn(level !== "ok" && "bg-danger/10")}>
+                      <td className="px-4 py-3 font-bold">{p.name}</td>
                       <td className="px-4 py-3">
                         {canWrite ? (
-                          <InlineStock product={p} onOpenAdjust={() => setAdjusting(p)} />
+                          <InlineStock item={p} onOpenAdjust={() => setAdjusting(p.id)} />
                         ) : (
-                          <span className="text-base font-extrabold tabular-nums">{p.stock} <span className="text-xs font-medium text-fg/70">{p.unit}</span></span>
+                          <span className="text-base font-extrabold tabular-nums">{p.stock} u.</span>
                         )}
                       </td>
                       <td className="px-4 py-3"><StockBadge level={level} /></td>
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
-                          <button className="btn-secondary" onClick={() => setAdjusting(p)}>
+                          <button className="btn-secondary" onClick={() => setAdjusting(p.id)}>
                             <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                             Ajustar
                           </button>
@@ -134,35 +120,20 @@ export function StockPanel({ products, canWrite }: Props) {
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-3 lg:hidden">
             {visible.map((p) => {
               const level = getStockLevel(p);
-              const Icon = productIcon(p.category);
-              const alert = level === "low" || level === "out";
+              const alert = level !== "ok";
               return (
-                <li key={p.id} className={cn("card space-y-3 border-l-8", alert ? "border-l-danger" : "border-l-transparent", !p.isActive && "opacity-60")}>
-                  <div className="flex items-start gap-3">
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-fg/10">
-                      <Icon aria-hidden="true" className="h-6 w-6" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold leading-tight">{p.name}</p>
-                      <p className="truncate text-xs text-fg/70">{[p.category, p.sku].filter(Boolean).join(" · ") || "Sin categoría"}</p>
-                    </div>
-                    <p className="shrink-0 text-right">
-                      <span className="block text-lg font-extrabold tabular-nums">{formatCurrency(p.price)}</span>
-                      {p.unitCost !== null && (
-                        <span className="text-xs font-semibold text-fg/70">costo {formatCurrency(p.unitCost)}</span>
-                      )}
-                    </p>
-                  </div>
+                <li key={p.id} className={cn("card space-y-3 border-l-8", alert ? "border-l-danger" : "border-l-transparent")}>
+                  <p className="font-bold leading-tight">{p.name}</p>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     {canWrite ? (
-                      <InlineStock product={p} onOpenAdjust={() => setAdjusting(p)} />
+                      <InlineStock item={p} onOpenAdjust={() => setAdjusting(p.id)} />
                     ) : (
-                      <span className="text-lg font-extrabold tabular-nums">{p.stock} <span className="text-xs font-medium text-fg/70">{p.unit}</span></span>
+                      <span className="text-lg font-extrabold tabular-nums">{p.stock} u.</span>
                     )}
                     <StockBadge level={level} />
                   </div>
                   {canWrite && (
-                    <button className="btn-secondary w-full" onClick={() => setAdjusting(p)}>
+                    <button className="btn-secondary w-full" onClick={() => setAdjusting(p.id)}>
                       <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                       Ajustar stock y mínimo
                     </button>
@@ -174,29 +145,30 @@ export function StockPanel({ products, canWrite }: Props) {
         </>
       )}
 
-      <StockAdjustSheet product={adjusting} onClose={() => setAdjusting(null)} />
+      <StockAdjustSheet item={items.find((item) => item.id === adjusting) ?? null} onClose={() => setAdjusting(null)} />
+      {creating && <StockItemFormSheet onClose={() => setCreating(false)} />}
     </section>
   );
 }
 
 // ±1 en un toque; tocar el número abre el ajuste por lote.
-function InlineStock({ product, onOpenAdjust }: { product: ProductDTO; onOpenAdjust: () => void }) {
+function InlineStock({ item, onOpenAdjust }: { item: StockItemDTO; onOpenAdjust: () => void }) {
   const [pending, startTransition] = useTransition();
   const toast = useToast();
 
   const change = (delta: 1 | -1) =>
     startTransition(async () => {
-      const res = await adjustStock({ productId: product.id, delta });
+      const res = await adjustStock({ stockItemId: item.id, delta });
       if (!res.ok) toast.error(res.error);
     });
 
   return (
     <QuantityStepper
-      value={product.stock}
-      label={`stock de ${product.name}`}
+      value={item.stock}
+      label={`unidades de ${item.name}`}
       onDecrement={() => change(-1)}
       onIncrement={() => change(1)}
-      disableDecrement={product.stock <= 0}
+      disableDecrement={item.stock <= 0}
       pending={pending}
       onValueClick={onOpenAdjust}
     />

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { orderSchema, type OrderInput } from "./validations";
+import { orderSchema, productSchema, webOrderSchema, type OrderInput } from "./validations";
 
 const delivery: OrderInput = {
   customerName: "Cliente de prueba",
@@ -50,5 +50,39 @@ test("pickup still requires a customer and products", () => {
   assert.equal(parsed.success, false);
   if (!parsed.success) {
     assert.deepEqual(parsed.error.issues.map((issue) => issue.path), [["customerName"], ["items"]]);
+  }
+});
+
+test("a catalog presentation needs a stock article and a positive whole pack size", () => {
+  const product = { name: "Tequeños x12", unit: "u", price: 2000, isActive: true, autoPrice: false, packUnits: 12 };
+  assert.equal(productSchema.safeParse(product).success, false);
+  assert.equal(productSchema.safeParse({ ...product, stockItemId: "tequenos", packUnits: 0 }).success, false);
+  assert.equal(productSchema.safeParse({ ...product, stockItemId: "tequenos", packUnits: 1.5 }).success, false);
+  const parsed = productSchema.parse({ ...product, stockItemId: "tequenos", stock: 999 });
+  assert.equal(parsed.stockItemId, "tequenos");
+  assert.equal("stock" in parsed, false);
+});
+
+const webOrder = {
+  customerName: "Cliente web",
+  customerPhone: "+54 (9) 11 1234-5678",
+  deliveryZone: " Caballito ",
+  items: [{ productId: "producto-1", quantity: 2 }],
+};
+
+test("web orders normalize WhatsApp and accept delivery by zone or pickup without payment", () => {
+  const parsed = webOrderSchema.parse({ ...webOrder, paymentMethod: "TARJETA", deliveryFee: 1, total: 1 });
+  assert.deepEqual(parsed, { ...webOrder, customerPhone: "+5491112345678", deliveryZone: "Caballito" });
+  assert.equal(webOrderSchema.parse({ ...webOrder, deliveryZone: null }).deliveryZone, null);
+});
+
+test("web orders reject ambiguous phone numbers, blank zones and duplicate product lines", () => {
+  for (const change of [
+    { customerPhone: "11 1234 5678" },
+    { deliveryZone: " " },
+    { items: [] },
+    { items: [...webOrder.items, ...webOrder.items] },
+  ]) {
+    assert.equal(webOrderSchema.safeParse({ ...webOrder, ...change }).success, false);
   }
 });

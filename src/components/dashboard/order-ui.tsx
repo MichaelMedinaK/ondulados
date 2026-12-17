@@ -1,4 +1,4 @@
-import { Banknote, Bike, ChefHat, CircleCheck, CircleX, CreditCard, Inbox, Landmark } from "lucide-react";
+import { Banknote, ChefHat, CircleCheck, CircleX, CreditCard, Inbox, Landmark, PackageCheck } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { OrderStatus, PaymentMethod } from "@/lib/constants";
 import { ORDER_STATUS_LABEL } from "@/lib/constants";
@@ -12,7 +12,7 @@ export const PAYMENT_ICON: Record<PaymentMethod, LucideIcon> = {
 
 // Cada estado tiene relleno/borde propio, ícono y etiqueta: la paleta no alcanza para distinguirlos solo por color.
 export const ORDER_STATUS_UI: Record<OrderStatus, { icon: LucideIcon; badge: string; accent: string }> = {
-  RECIBIDO: {
+  NUEVO: {
     icon: Inbox,
     badge: "bg-peach text-brown",
     accent: "border-l-peach",
@@ -22,12 +22,12 @@ export const ORDER_STATUS_UI: Record<OrderStatus, { icon: LucideIcon; badge: str
     badge: "bg-amber text-brown",
     accent: "border-l-amber",
   },
-  EN_CAMINO: {
-    icon: Bike,
+  LISTO: {
+    icon: PackageCheck,
     badge: "bg-burgundy text-peach ring-1 ring-peach/50",
     accent: "border-l-fg",
   },
-  ENTREGADO: {
+  FINALIZADO: {
     icon: CircleCheck,
     badge: "border-2 border-fg text-fg",
     accent: "border-l-fg/20",

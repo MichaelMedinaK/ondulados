@@ -6,7 +6,7 @@ import { getPricingRules } from "@/lib/queries";
 
 export default async function PricingSettingsPage() {
   const authz = await authorizeAdmin();
-  if (!authz.ok) redirect("/");
+  if (!authz.ok) redirect("/gestion");
 
   return (
     <AdminShell name={authz.user.name} section="pricing">

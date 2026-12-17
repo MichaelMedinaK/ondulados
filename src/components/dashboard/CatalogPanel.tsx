@@ -3,18 +3,20 @@
 import { BookOpen, Pencil, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
+import { round2 } from "@/lib/costing";
 import { formatCurrency } from "@/lib/format";
-import type { ProductDTO } from "@/types";
+import type { ProductDTO, StockItemDTO } from "@/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { productIcon } from "./product-ui";
 import { ProductFormSheet } from "./ProductFormSheet";
 
 interface Props {
   products: ProductDTO[];
+  stockItems: StockItemDTO[];
   canWrite: boolean;
 }
 
-export function CatalogPanel({ products, canWrite }: Props) {
+export function CatalogPanel({ products, stockItems, canWrite }: Props) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ProductDTO | "new" | null>(null);
 
@@ -34,7 +36,8 @@ export function CatalogPanel({ products, canWrite }: Props) {
         <div>
           <h2 id="catalog-title" className="text-2xl font-extrabold">Catálogo</h2>
           <p className="text-sm font-semibold text-fg/70">
-            Cargá cada producto con su costo, precio de venta y cuántos tenés.
+            Armá el menú con sus presentaciones, costos y precios. La disponibilidad se calcula desde Stock;
+            las presentaciones que comparten un artículo no tienen existencias independientes.
           </p>
         </div>
         {canWrite && (
@@ -82,7 +85,7 @@ export function CatalogPanel({ products, canWrite }: Props) {
                   <div className="min-w-0 flex-1">
                     <p className="font-bold leading-tight">{p.name}</p>
                     <p className="truncate text-xs text-fg/70">
-                      {[p.category, p.sku, p.unit].filter(Boolean).join(" · ")}
+                      {[p.category, p.sku, p.components.length === 0 ? `${p.packUnits} u. por presentación` : "Promo"].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                   <p className="shrink-0 text-right">
@@ -93,9 +96,12 @@ export function CatalogPanel({ products, canWrite }: Props) {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                  <span className="badge border border-fg/50 tabular-nums">Stock: {p.stock}</span>
-                  {!p.isActive && <span className="badge border border-fg/50 text-fg/70">No disponible</span>}
+                  <span className="badge border border-fg/50 tabular-nums">Presentaciones disponibles: {p.available}</span>
+                  {!p.isActive && <span className="badge border border-fg/50 text-fg/70">Fuera del menú</span>}
                 </div>
+                {p.unitCost !== null && (
+                  <p className="text-sm font-semibold">Ganancia por presentación: {formatCurrency(round2(p.price - p.unitCost))}</p>
+                )}
                 {canWrite && (
                   <button className="btn-secondary w-full" onClick={() => setEditing(p)}>
                     <Pencil aria-hidden="true" className="h-4 w-4" />
@@ -108,7 +114,7 @@ export function CatalogPanel({ products, canWrite }: Props) {
         </ul>
       )}
 
-      <ProductFormSheet target={editing} categories={categories} onClose={() => setEditing(null)} />
+      <ProductFormSheet target={editing} categories={categories} stockItems={stockItems} onClose={() => setEditing(null)} />
     </section>
   );
 }

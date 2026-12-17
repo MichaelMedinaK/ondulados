@@ -7,7 +7,7 @@ import { todayKey } from "@/lib/schedule";
 
 export default async function SchedulePage() {
   const authz = await authorizeAdmin();
-  if (!authz.ok) redirect("/");
+  if (!authz.ok) redirect("/gestion");
 
   const [schedule, staff] = await Promise.all([getCurrentWeekSchedule(), getStaff()]);
 

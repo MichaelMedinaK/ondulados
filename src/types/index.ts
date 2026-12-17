@@ -18,8 +18,9 @@ export interface ProductDTO {
   category: string | null;
   unit: string;
   price: number;
-  stock: number;
-  minStock: number;
+  available: number;
+  lowStock: boolean;
+  stockItemId: string | null;
   isActive: boolean;
   autoPrice: boolean;
   packUnits: number;
@@ -30,12 +31,19 @@ export interface ProductDTO {
   priceFrozenStores: number | null;
   priceMercadoPago: number | null;
   recipeId: string | null;
-  // Con componentes es una promo/combo: su stock es lo que alcanzan a armar sus productos.
+  // Con componentes es una promo/combo: su disponibilidad depende de sus productos.
   components: { productId: string; name: string; quantity: number }[];
   // Costo de producción por unidad de venta; null si no hay receta, componentes ni costo manual.
   unitCost: number | null;
   // Precio ideal según costo, merma y % de ganancia objetivo.
   suggestedPrice: number | null;
+}
+
+export interface StockItemDTO {
+  id: string;
+  name: string;
+  stock: number;
+  minStock: number;
 }
 
 export interface IngredientDTO {
@@ -85,7 +93,9 @@ export interface OrderDTO {
   id: string;
   number: number;
   status: OrderStatus;
-  paymentMethod: PaymentMethod;
+  paymentMethod: PaymentMethod | null;
+  isWeb: boolean;
+  deliveryZone: string | null;
   customerName: string;
   customerPhone: string | null;
   subtotal: number;

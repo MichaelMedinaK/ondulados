@@ -1,7 +1,7 @@
 import { Cookie, CupSoda, PackageOpen, Sandwich, UtensilsCrossed } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
-import type { ProductDTO } from "@/types";
+import type { ProductDTO, StockItemDTO } from "@/types";
 
 // Los productos no tienen foto: el ícono se deduce de la categoría.
 export function productIcon(category: string | null): LucideIcon {
@@ -13,22 +13,19 @@ export function productIcon(category: string | null): LucideIcon {
   return UtensilsCrossed;
 }
 
-export type StockLevel = "inactive" | "out" | "low" | "ok";
+export type StockLevel = "out" | "low" | "ok";
 
-// Todos los productos, con o sin receta, se venden contra su stock de producto terminado.
-export const saleLimitOf = (p: ProductDTO) => p.stock;
+export const saleLimitOf = (product: ProductDTO) => product.available;
 
-export function getStockLevel(p: ProductDTO): StockLevel {
-  if (!p.isActive) return "inactive";
+export function getStockLevel(p: StockItemDTO): StockLevel {
   if (p.stock <= 0) return "out";
   if (p.stock <= p.minStock) return "low";
   return "ok";
 }
 
-export const isLowStock = (p: ProductDTO) => ["low", "out"].includes(getStockLevel(p));
+export const isLowStock = (p: StockItemDTO) => getStockLevel(p) !== "ok";
 
 const LEVEL_UI: Record<Exclude<StockLevel, "ok">, { label: string; className: string }> = {
-  inactive: { label: "Inactivo", className: "border border-fg/50 text-fg/70" },
   out: { label: "Agotado", className: "bg-fg text-bg" },
   low: { label: "Stock bajo", className: "bg-amber text-brown" },
 };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addDays, mondayOf, todayKey, uncoveredRanges, weekDates } from "./schedule";
+import { addDays, hourFraction, layoutOverlaps, mondayOf, todayKey, totalHours, uncoveredRanges, weekDates } from "./schedule";
 import { shiftSchema } from "./validations";
 
 test("the week runs from Monday to Sunday", () => {
@@ -43,4 +43,25 @@ test("shifts stay within 08:00 and 00:00 with a positive duration", () => {
   assert.equal(shiftSchema.safeParse({ ...shift, endHour: 25 }).success, false);
   assert.equal(shiftSchema.safeParse({ ...shift, startHour: 18, endHour: 18 }).success, false);
   assert.equal(shiftSchema.safeParse({ ...shift, date: "2026-02-30" }).success, false);
+});
+
+test("overlapping shifts share lanes and sequential ones keep the full width", () => {
+  const laid = layoutOverlaps([
+    { id: "a", startHour: 8, endHour: 14 },
+    { id: "b", startHour: 10, endHour: 16 },
+    { id: "c", startHour: 14, endHour: 18 },
+    { id: "d", startHour: 20, endHour: 24 },
+  ]);
+  const byId = Object.fromEntries(laid.map(({ item, lane, lanes }) => [item.id, { lane, lanes }]));
+  assert.deepEqual(byId.a, { lane: 0, lanes: 2 });
+  assert.deepEqual(byId.b, { lane: 1, lanes: 2 });
+  // c arranca cuando termina a, pero b sigue activo: mismo grupo, reutiliza el carril 0.
+  assert.deepEqual(byId.c, { lane: 0, lanes: 2 });
+  assert.deepEqual(byId.d, { lane: 0, lanes: 1 });
+});
+
+test("hour fraction and total hours", () => {
+  // 21:30 UTC son las 18:30 en Buenos Aires.
+  assert.equal(hourFraction("America/Argentina/Buenos_Aires", new Date("2026-12-11T21:30:00Z")), 18.5);
+  assert.equal(totalHours([{ startHour: 8, endHour: 10 }, { startHour: 18, endHour: 24 }]), 8);
 });

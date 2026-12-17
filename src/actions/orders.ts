@@ -3,37 +3,82 @@
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { authorize } from "@/lib/authz";
-import { TX_OPTIONS } from "@/lib/costing-server";
+import { authorize, getCurrentAccess } from "@/lib/authz";
+import { BusinessError, TX_OPTIONS } from "@/lib/costing-server";
 import { ORDER_STATUSES, ORDER_TRANSITIONS, type OrderStatus } from "@/lib/constants";
-import { orderSchema, type OrderInput } from "@/lib/validations";
+import { hasPermission } from "@/lib/permissions";
+import { productStockInclude, stockRequirements, type StockedProduct } from "@/lib/stock";
+import { orderSchema, webOrderSchema, type OrderInput, type WebOrderInput } from "@/lib/validations";
 import type { ActionResult } from "@/types";
 
-class BusinessError extends Error {}
+function revalidateOrders() {
+  revalidatePath("/gestion");
+  revalidatePath("/gestion/admin/pedidos");
+}
 
-/**
- * Unidades de stock que mueve un conjunto de líneas: las promos se traducen a
- * los productos que las forman (con la composición vigente de la promo).
- */
-async function stockMovements(
-  tx: Prisma.TransactionClient,
-  lines: { productId: string; quantity: number }[],
+function priceLines(
+  products: { id: string; name: string; price: Prisma.Decimal }[],
+  quantities: ReadonlyMap<string, number>,
 ) {
-  const components = await tx.productComponent.findMany({
-    where: { comboId: { in: lines.map((l) => l.productId) } },
-    include: { product: { select: { name: true } } },
+  if (products.length !== quantities.size) throw new BusinessError("Hay productos no disponibles en el pedido.");
+
+  let subtotal = new Prisma.Decimal(0);
+  const lines = products.map(({ id, name, price }) => {
+    const quantity = quantities.get(id)!;
+    const lineTotal = price.mul(quantity);
+    subtotal = subtotal.add(lineTotal);
+    return { productId: id, productName: name, unitPrice: price, quantity, lineTotal };
   });
-  const moves = new Map<string, { quantity: number; name?: string }>();
-  const add = (productId: string, quantity: number, name?: string) => {
-    const current = moves.get(productId);
-    moves.set(productId, { quantity: (current?.quantity ?? 0) + quantity, name: current?.name ?? name });
-  };
-  for (const line of lines) {
-    const parts = components.filter((c) => c.comboId === line.productId);
-    if (parts.length === 0) add(line.productId, line.quantity);
-    else for (const c of parts) add(c.productId, c.quantity * line.quantity, c.product.name);
+  return { subtotal, lines };
+}
+
+async function reserveStock(
+  tx: Prisma.TransactionClient,
+  products: (StockedProduct & { id: string })[],
+  quantities: ReadonlyMap<string, number>,
+) {
+  if (products.length !== quantities.size) throw new BusinessError("Hay productos no disponibles en el pedido.");
+  const requirements = stockRequirements(products.map((product) => ({ product, quantity: quantities.get(product.id)! })));
+  if (!requirements) throw new BusinessError("Hay productos sin un artículo de stock vinculado.");
+
+  // Mantiene el mismo orden de bloqueo para pedidos con stock compartido.
+  const movements = [];
+  for (const stockItemId of [...requirements.keys()].sort()) {
+    const { source, units } = requirements.get(stockItemId)!;
+    const { count } = await tx.stockItem.updateMany({
+      where: { id: stockItemId, stock: { gte: units } },
+      data: { stock: { decrement: units } },
+    });
+    if (count === 0) throw new BusinessError(`Stock insuficiente de "${source.name}".`);
+    movements.push({ stockItemId, quantity: units });
   }
-  return moves;
+  return movements;
+}
+
+export async function createWebOrder(input: WebOrderInput): Promise<ActionResult<{ number: number; subtotal: number }>> {
+  const parsed = webOrderSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+  const { items, ...customer } = parsed.data;
+  const quantities = new Map(items.map(({ productId, quantity }) => [productId, quantity]));
+
+  try {
+    const products = await prisma.product.findMany({
+      where: { id: { in: [...quantities.keys()] }, isActive: true },
+      select: { id: true, name: true, price: true },
+    });
+    const { subtotal, lines } = priceLines(products, quantities);
+    if (subtotal.gt("9999999999.99")) throw new BusinessError("El importe supera el máximo permitido.");
+
+    const order = await prisma.order.create({
+      data: { ...customer, subtotal, total: subtotal, items: { create: lines } },
+      select: { number: true },
+    });
+    revalidateOrders();
+    return { ok: true, data: { number: order.number, subtotal: subtotal.toNumber() } };
+  } catch (error) {
+    if (error instanceof BusinessError) return { ok: false, error: error.message };
+    throw error;
+  }
 }
 
 export async function createOrder(input: OrderInput): Promise<ActionResult<{ number: number }>> {
@@ -55,30 +100,10 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ num
       // Precios siempre desde la DB, nunca desde el cliente.
       const products = await tx.product.findMany({
         where: { id: { in: [...quantities.keys()] }, isActive: true },
+        include: productStockInclude,
       });
-      if (products.length !== quantities.size) {
-        throw new BusinessError("Hay productos no disponibles en el pedido.");
-      }
-
-      let subtotal = new Prisma.Decimal(0);
-      const lines = products.map((p) => {
-        const quantity = quantities.get(p.id)!;
-        const lineTotal = p.price.mul(quantity);
-        subtotal = subtotal.add(lineTotal);
-        return { productId: p.id, productName: p.name, unitPrice: p.price, quantity, lineTotal };
-      });
-
-      // Las ventas descuentan stock de producto terminado; las promos, el de sus productos.
-      const names = new Map(lines.map((l) => [l.productId, l.productName]));
-      for (const [productId, move] of await stockMovements(tx, lines)) {
-        const { count } = await tx.product.updateMany({
-          where: { id: productId, stock: { gte: move.quantity } },
-          data: { stock: { decrement: move.quantity } },
-        });
-        if (count === 0) {
-          throw new BusinessError(`Stock insuficiente de "${move.name ?? names.get(productId)}".`);
-        }
-      }
+      const { subtotal, lines } = priceLines(products, quantities);
+      const movements = await reserveStock(tx, products, quantities);
 
       const fee = new Prisma.Decimal(deliveryFee).toDecimalPlaces(2);
       return tx.order.create({
@@ -89,13 +114,14 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ num
           total: subtotal.add(fee),
           createdById: authz.user.id,
           items: { create: lines },
+          stockMovements: { create: movements },
           deliveryAddress: address ? { create: address } : undefined,
         },
         select: { number: true },
       });
     }, TX_OPTIONS);
 
-    revalidatePath("/");
+    revalidateOrders();
     return { ok: true, data: { number: order.number } };
   } catch (error) {
     if (error instanceof BusinessError) return { ok: false, error: error.message };
@@ -107,8 +133,12 @@ export async function updateOrderStatus(input: {
   orderId: string;
   status: OrderStatus;
 }): Promise<ActionResult> {
-  const authz = await authorize("ORDER_UPDATE_STATUS");
+  const authz = await getCurrentAccess();
   if (!authz.ok) return authz;
+  const isAdmin = authz.user.role === "ADMIN";
+  if (!isAdmin && !hasPermission(authz.user.permissions, "ORDER_UPDATE_STATUS")) {
+    return { ok: false, error: "No tienes permisos para realizar esta acción." };
+  }
 
   const { orderId, status } = input;
   if (!ORDER_STATUSES.includes(status)) return { ok: false, error: "Estado inválido." };
@@ -117,9 +147,11 @@ export async function updateOrderStatus(input: {
     await prisma.$transaction(async (tx) => {
       const order = await tx.order.findUnique({
         where: { id: orderId },
-        include: { items: true },
+        include: { items: true, stockMovements: { orderBy: { stockItemId: "asc" } } },
       });
       if (!order) throw new BusinessError("Pedido no encontrado.");
+      const isWeb = order.createdById === null;
+      if (isWeb && !isAdmin) throw new BusinessError("Solo administración puede actualizar pedidos web.");
       if (!ORDER_TRANSITIONS[order.status].includes(status)) {
         throw new BusinessError("Cambio de estado no permitido.");
       }
@@ -131,12 +163,26 @@ export async function updateOrderStatus(input: {
       });
       if (count === 0) throw new BusinessError("El pedido fue modificado por otro usuario.");
 
+      if (isWeb && order.status === "NUEVO" && status === "EN_PREPARACION") {
+        const quantities = new Map(order.items.map(({ productId, quantity }) => [productId, quantity]));
+        const products = await tx.product.findMany({
+          where: { id: { in: [...quantities.keys()] }, isActive: true },
+          include: productStockInclude,
+        });
+        const movements = await reserveStock(tx, products, quantities);
+        await tx.orderStockMovement.createMany({
+          data: movements.map((movement) => ({ ...movement, orderId })),
+        });
+      }
+
       if (status === "CANCELADO") {
-        // Si la promo cambió de composición, se repone según la composición actual.
-        for (const [productId, move] of await stockMovements(tx, order.items)) {
-          await tx.product.update({
-            where: { id: productId },
-            data: { stock: { increment: move.quantity } },
+        if (order.stockMovements.length === 0 && !(isWeb && order.status === "NUEVO")) {
+          throw new BusinessError("El pedido no tiene descuentos de stock registrados.");
+        }
+        for (const { stockItemId, quantity } of order.stockMovements) {
+          await tx.stockItem.update({
+            where: { id: stockItemId },
+            data: { stock: { increment: quantity } },
           });
         }
       }
@@ -146,6 +192,6 @@ export async function updateOrderStatus(input: {
     throw error;
   }
 
-  revalidatePath("/");
+  revalidateOrders();
   return { ok: true };
 }

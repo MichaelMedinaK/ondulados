@@ -1,4 +1,4 @@
-import { CalendarDays, KeyRound, LogOut, Settings2, Users } from "lucide-react";
+import { CalendarDays, ClipboardList, KeyRound, LogOut, Settings2, Users } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { logoutAction } from "@/actions/auth";
@@ -8,9 +8,10 @@ import { ToastProvider } from "@/components/ui/Toast";
 import { cn } from "@/lib/cn";
 
 const SECTIONS = [
-  { id: "users", href: "/admin/usuarios", label: "Usuarios", icon: Users },
-  { id: "schedule", href: "/admin/horarios", label: "Horarios", icon: CalendarDays },
-  { id: "pricing", href: "/admin/parametros", label: "Parámetros", icon: Settings2 },
+  { id: "orders", href: "/gestion/admin/pedidos", label: "Pedidos", icon: ClipboardList },
+  { id: "users", href: "/gestion/admin/usuarios", label: "Usuarios", icon: Users },
+  { id: "schedule", href: "/gestion/admin/horarios", label: "Horarios", icon: CalendarDays },
+  { id: "pricing", href: "/gestion/admin/parametros", label: "Parámetros", icon: Settings2 },
 ] as const;
 
 interface Props {
@@ -36,7 +37,7 @@ export function AdminShell({ name, section, wide, children }: Props) {
           <div className="flex shrink-0 items-center gap-2">
             <ThemeToggle iconOnly />
             <Link
-              href="/cuenta/contrasena"
+              href="/gestion/cuenta/contrasena"
               className="btn-icon"
               aria-label="Mi contraseña"
               title="Mi contraseña"

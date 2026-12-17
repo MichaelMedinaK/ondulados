@@ -68,3 +68,53 @@ export function uncoveredRanges(shifts: readonly HourRange[]): HourRange[] {
   if (cursor < CLOSE_HOUR) gaps.push({ startHour: cursor, endHour: CLOSE_HOUR });
   return gaps;
 }
+
+export function totalHours(ranges: readonly HourRange[]): number {
+  return ranges.reduce((sum, r) => sum + (r.endHour - r.startHour), 0);
+}
+
+// Hora local del negocio como fracción (18:30 → 18.5).
+export function hourFraction(timeZone: string = TIMEZONE, now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return get("hour") + get("minute") / 60;
+}
+
+export interface Lane<T> {
+  item: T;
+  lane: number;
+  lanes: number;
+}
+
+// Reparte turnos que se superponen en carriles lado a lado, como un calendario:
+// cada grupo de turnos encadenados comparte el ancho entre sus carriles.
+export function layoutOverlaps<T extends HourRange>(items: readonly T[]): Lane<T>[] {
+  const sorted = [...items].sort((a, b) => a.startHour - b.startHour || a.endHour - b.endHour);
+  const result: Lane<T>[] = [];
+  let cluster: Lane<T>[] = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = -Infinity;
+
+  const flush = () => {
+    for (const entry of cluster) entry.lanes = laneEnds.length;
+    result.push(...cluster);
+    cluster = [];
+    laneEnds = [];
+  };
+
+  for (const item of sorted) {
+    if (item.startHour >= clusterEnd) flush();
+    let lane = laneEnds.findIndex((end) => end <= item.startHour);
+    if (lane === -1) lane = laneEnds.length;
+    laneEnds[lane] = item.endHour;
+    clusterEnd = cluster.length === 0 ? item.endHour : Math.max(clusterEnd, item.endHour);
+    cluster.push({ item, lane, lanes: 1 });
+  }
+  flush();
+  return result;
+}

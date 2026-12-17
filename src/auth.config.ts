@@ -1,6 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 
-// Rutas solo para visitantes: un usuario con sesión es redirigido a "/".
+// Rutas solo para visitantes: un usuario con sesión es redirigido al panel.
 const GUEST_PATHS = ["/login", "/forgot-password"];
 // Accesibles con o sin sesión.
 const OPEN_PATHS = ["/reset-password"];
@@ -18,10 +18,10 @@ export const authConfig = {
       const { pathname } = nextUrl;
       const userId = auth?.user.id;
 
-      if (OPEN_PATHS.some((p) => matches(pathname, p))) return true;
+      if (pathname === "/" || OPEN_PATHS.some((p) => matches(pathname, p))) return true;
 
       if (GUEST_PATHS.some((p) => matches(pathname, p))) {
-        return userId ? Response.redirect(new URL("/", nextUrl)) : true;
+        return userId ? Response.redirect(new URL("/gestion", nextUrl)) : true;
       }
 
       return !!userId; // El servidor valida el rol actual antes de leer datos o ejecutar acciones.

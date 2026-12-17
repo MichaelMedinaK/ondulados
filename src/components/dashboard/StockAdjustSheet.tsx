@@ -2,9 +2,9 @@
 
 import { ArrowRight, Minus, Plus } from "lucide-react";
 import { useState, useTransition } from "react";
-import { adjustStock, setMinStock } from "@/actions/stock";
+import { adjustStock, createStockItem, setMinStock } from "@/actions/stock";
 import { cn } from "@/lib/cn";
-import type { ProductDTO } from "@/types";
+import type { StockItemDTO } from "@/types";
 import { Sheet } from "@/components/ui/Sheet";
 import { Spinner } from "@/components/ui/Spinner";
 import { useToast } from "@/components/ui/Toast";
@@ -12,11 +12,11 @@ import { useToast } from "@/components/ui/Toast";
 const PRESETS = [1, 5, 10, 25];
 
 interface Props {
-  product: ProductDTO | null;
+  item: StockItemDTO | null;
   onClose: () => void;
 }
 
-export function StockAdjustSheet({ product, onClose }: Props) {
+export function StockAdjustSheet({ item, onClose }: Props) {
   const [delta, setDelta] = useState(0);
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
@@ -28,26 +28,26 @@ export function StockAdjustSheet({ product, onClose }: Props) {
     onClose();
   };
 
-  const stock = product?.stock ?? 0;
+  const stock = item?.stock ?? 0;
   const newStock = stock + delta;
   const invalid = delta === 0 || newStock < 0;
 
   const apply = () => {
-    if (!product) return;
+    if (!item) return;
     startTransition(async () => {
-      const res = await adjustStock({ productId: product.id, delta });
+      const res = await adjustStock({ stockItemId: item.id, delta });
       if (!res.ok) return setError(res.error);
-      toast.success(`${product.name}: stock ${delta > 0 ? "+" : ""}${delta} (ahora ${newStock})`);
+      toast.success(`${item.name}: ${delta > 0 ? "+" : ""}${delta} unidades.`);
       close();
     });
   };
 
   return (
     <Sheet
-      open={product !== null}
+      open={item !== null}
       onClose={close}
       title="Ajustar stock"
-      description={product?.name}
+      description={item?.name}
       footer={
         <button type="button" className="btn-primary w-full" onClick={apply} disabled={invalid || pending}>
           {pending && <Spinner />}
@@ -97,24 +97,24 @@ export function StockAdjustSheet({ product, onClose }: Props) {
         )}
         {error && <p role="alert" className="alert-error">{error}</p>}
 
-        {product && <MinStockForm key={product.id} product={product} />}
+        {item && <MinStockForm key={item.id} item={item} />}
       </div>
     </Sheet>
   );
 }
 
-function MinStockForm({ product }: { product: ProductDTO }) {
-  const [value, setValue] = useState(String(product.minStock));
+function MinStockForm({ item }: { item: StockItemDTO }) {
+  const [value, setValue] = useState(String(item.minStock));
   const [error, setError] = useState<string>();
   const [pending, startTransition] = useTransition();
   const toast = useToast();
 
   const save = () =>
     startTransition(async () => {
-      const res = await setMinStock({ productId: product.id, minStock: Number(value) });
+      const res = await setMinStock({ stockItemId: item.id, minStock: Number(value) });
       if (!res.ok) return setError(res.error);
       setError(undefined);
-      toast.success(`${product.name}: stock mínimo ${Number(value)}.`);
+      toast.success(`${item.name}: stock mínimo ${Number(value)}.`);
     });
 
   return (
@@ -138,5 +138,53 @@ function MinStockForm({ product }: { product: ProductDTO }) {
       </div>
       {error && <p role="alert" className="field-error">{error}</p>}
     </section>
+  );
+}
+
+export function StockItemFormSheet({ onClose }: { onClose: () => void }) {
+  const [error, setError] = useState<string>();
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+
+  const submit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setError(undefined);
+    startTransition(async () => {
+      const res = await createStockItem({
+        name: String(form.get("name")),
+        stock: form.get("stock"),
+        minStock: form.get("minStock"),
+      });
+      if (!res.ok) return setError(res.error);
+      toast.success("Artículo de stock creado.");
+      onClose();
+    });
+  };
+
+  return (
+    <Sheet open onClose={onClose} title="Nuevo artículo de stock" description="Cargá las unidades físicas, no la cantidad de paquetes.">
+      <form onSubmit={submit} className="space-y-4">
+        <div>
+          <label htmlFor="stock-name" className="label">Nombre</label>
+          <input id="stock-name" name="name" autoFocus required maxLength={120} className="input" placeholder="Tequeños de queso" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="stock-initial" className="label">Unidades iniciales</label>
+            <input id="stock-initial" name="stock" type="number" min={0} max={1000000} step={1} required defaultValue={0} className="input" />
+          </div>
+          <div>
+            <label htmlFor="stock-minimum" className="label">Stock mínimo</label>
+            <input id="stock-minimum" name="minStock" type="number" min={0} step={1} required defaultValue={0} className="input" />
+          </div>
+        </div>
+        {error && <p role="alert" className="alert-error">{error}</p>}
+        <button type="submit" className="btn-primary w-full" disabled={pending}>
+          {pending && <Spinner />}
+          Crear artículo
+        </button>
+      </form>
+    </Sheet>
   );
 }

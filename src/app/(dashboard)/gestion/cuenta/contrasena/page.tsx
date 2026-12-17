@@ -6,11 +6,11 @@ import { getCurrentAccess } from "@/lib/authz";
 
 export default async function ChangePasswordPage() {
   const access = await getCurrentAccess();
-  if (!access.ok) redirect(access.reason === "anonymous" ? "/login" : "/");
+  if (!access.ok) redirect(access.reason === "anonymous" ? "/login" : "/gestion");
 
   return (
     <main className="mx-auto w-full max-w-lg space-y-4 p-4 md:p-8">
-      <Link href="/" className="btn-secondary">
+      <Link href="/gestion" className="btn-secondary">
         <ArrowLeft aria-hidden="true" className="h-5 w-5" />
         Volver al panel
       </Link>

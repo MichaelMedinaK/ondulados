@@ -54,6 +54,7 @@ export async function saveIngredient(input: IngredientInput): Promise<ActionResu
   }
 
   revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }
 
@@ -71,6 +72,7 @@ export async function deleteIngredient(ingredientId: string): Promise<ActionResu
   }
 
   revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }
 
@@ -92,7 +94,7 @@ export async function adjustIngredientStock(input: {
   });
   if (count === 0) return { ok: false, error: "Stock insuficiente o insumo inexistente." };
 
-  revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }
 
@@ -117,6 +119,7 @@ export async function saveRecipe(input: RecipeInput): Promise<ActionResult> {
   }
 
   revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }
 
@@ -139,6 +142,7 @@ export async function deleteRecipe(recipeId: string): Promise<ActionResult> {
     await recalcAutoPrices(tx);
   }, TX_OPTIONS);
   revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }
 
@@ -163,8 +167,9 @@ export async function savePricingSettings(input: PricingSettingsInput): Promise<
     await recalcAutoPrices(tx);
   }, TX_OPTIONS);
 
-  revalidatePath("/admin/parametros");
+  revalidatePath("/gestion/admin/parametros");
   revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }
 
@@ -195,5 +200,6 @@ export async function applySuggestedPrice(productId: string): Promise<ActionResu
   }
 
   revalidatePath("/");
+  revalidatePath("/gestion");
   return { ok: true };
 }

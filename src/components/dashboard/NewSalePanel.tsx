@@ -54,6 +54,7 @@ export function NewSalePanel({ products, orders, onGoToStock }: Props) {
   const customers = useMemo(() => {
     const byName = new Map<string, OrderDTO>();
     for (const o of orders) {
+      if (o.isWeb) continue;
       const key = o.customerName.trim().toLowerCase();
       if (!byName.has(key)) byName.set(key, o);
     }
@@ -269,8 +270,8 @@ function ProductCard({
   onChange: (quantity: number) => void;
 }) {
   const Icon = productIcon(product.category);
-  const soldOut = product.stock <= 0;
-  const low = !soldOut && product.stock <= product.minStock;
+  const soldOut = product.available <= 0;
+  const low = !soldOut && product.lowStock;
   const canAdd = !soldOut && quantity < saleLimitOf(product);
 
   return (
@@ -297,8 +298,8 @@ function ProductCard({
             {soldOut
                 ? "Agotado"
                 : low
-                  ? `Quedan ${product.stock}`
-                  : `${product.stock} disp.`}
+                  ? `Quedan ${product.available}`
+                  : `${product.available} disp.`}
           </p>
         </div>
       </div>

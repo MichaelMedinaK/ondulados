@@ -12,8 +12,8 @@ const hasPrismaCode = (error: unknown, code: string) =>
   typeof error === "object" && error !== null && "code" in error && error.code === code;
 
 const refresh = () => {
-  revalidatePath("/admin/horarios");
-  revalidatePath("/");
+  revalidatePath("/gestion/admin/horarios");
+  revalidatePath("/gestion");
 };
 
 // Cualquier cuenta activa puede consultar quién trabaja; solo administración y gastronómicos modifican.
