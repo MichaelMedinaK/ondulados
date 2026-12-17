@@ -18,11 +18,19 @@ interface Product {
   price: number;
 }
 
-export function PublicOrderForm({ products, businessPhone }: { products: Product[]; businessPhone?: string }) {
+function DeliveryNotice() {
+  return (
+    <p className="rounded-lg border-2 border-amber bg-amber px-3 py-2 text-sm text-brown">
+      <strong>El subtotal no incluye delivery.</strong> El costo depende de tu zona y te lo confirmamos por WhatsApp.
+    </p>
+  );
+}
+
+export function PublicOrderForm({ products, businessPhone, today }: { products: Product[]; businessPhone?: string; today: string }) {
   const [cart, setCart] = useState<Record<string, number>>({});
   const [delivery, setDelivery] = useState(true);
   const [error, setError] = useState<string>();
-  const [receipt, setReceipt] = useState<{ number: number; subtotal: number }>();
+  const [receipt, setReceipt] = useState<{ number: number; subtotal: number; delivery: boolean }>();
   const [pending, startTransition] = useTransition();
 
   const selected = products.flatMap((product) => {
@@ -38,18 +46,24 @@ export function PublicOrderForm({ products, businessPhone }: { products: Product
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
+    const text = (name: string) => String(fields.get(name) ?? "");
     setError(undefined);
 
     startTransition(async () => {
       const result = await createWebOrder({
-        customerName: String(fields.get("customerName") ?? ""),
-        customerPhone: String(fields.get("customerPhone") ?? ""),
-        deliveryZone: delivery ? String(fields.get("deliveryZone") ?? "") : null,
+        customerName: text("customerName"),
+        customerPhone: text("customerPhone"),
+        delivery: delivery ? {
+          zone: text("deliveryZone"),
+          address: { street: text("street"), streetNumber: text("streetNumber"), apartment: text("apartment") },
+          date: text("deliveryDate"),
+          time: text("deliveryTime"),
+        } : null,
         items: selected.map(({ id, quantity }) => ({ productId: id, quantity })),
       });
       if (!result.ok) return setError(result.error);
       if (!result.data) return setError("No pudimos mostrar el número del pedido. Consultanos antes de volver a enviarlo.");
-      setReceipt(result.data);
+      setReceipt({ ...result.data, delivery });
       setCart({});
     });
   }
@@ -60,7 +74,8 @@ export function PublicOrderForm({ products, businessPhone }: { products: Product
       <section className="card mx-auto max-w-xl space-y-4" aria-labelledby="receipt-title">
         <h2 id="receipt-title" className="text-2xl font-extrabold" role="status">Pedido #{receipt.number} recibido</h2>
         <p>Subtotal de productos: <strong>{formatCurrency(receipt.subtotal)}</strong>.</p>
-        <p>Tu pedido todavía no está confirmado. Te contactaremos por WhatsApp para coordinarlo y, si elegiste delivery, confirmar el costo de envío.</p>
+        <p>Tu pedido todavía no está confirmado. Te contactaremos por WhatsApp para coordinarlo.</p>
+        {receipt.delivery && <DeliveryNotice />}
         <div className="flex flex-wrap gap-2">
           {whatsapp && (
             <a href={whatsapp} target="_blank" rel="noopener noreferrer" className="btn-primary">
@@ -136,9 +151,20 @@ export function PublicOrderForm({ products, businessPhone }: { products: Product
               <option value="pickup">Retiro en local</option>
             </select>
           </div>
-          {delivery && <TextField label="Barrio o localidad" name="deliveryZone" required minLength={2} maxLength={80} />}
+          {delivery && (
+            <>
+              <TextField label="Barrio o localidad" name="deliveryZone" autoComplete="address-level2" required minLength={2} maxLength={80} />
+              <div className="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
+                <TextField label="Calle" name="street" autoComplete="address-line1" required minLength={2} maxLength={120} />
+                <TextField label="Número" name="streetNumber" required maxLength={20} />
+              </div>
+              <TextField label="Piso o depto (opcional)" name="apartment" autoComplete="address-line2" maxLength={30} />
+              <TextField label="Fecha preferida" name="deliveryDate" type="date" min={today} required />
+              <TextField label="Hora preferida" name="deliveryTime" type="time" required hint="Hora argentina, sujeta a confirmación por WhatsApp." />
+            </>
+          )}
         </fieldset>
-        {delivery && <p className="text-sm text-fg/80">El subtotal no incluye delivery. Te cotizamos el envío según tu zona por WhatsApp.</p>}
+        {delivery && <DeliveryNotice />}
         {error && <p role="alert" className="field-error">{error}</p>}
         <button type="submit" className="btn-primary w-full" disabled={pending || selected.length === 0}>
           {pending && <Spinner />}

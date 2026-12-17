@@ -158,6 +158,7 @@ model Product {
 
   // Con autoPrice el precio se recalcula desde la receta según las pautas vigentes.
   autoPrice Boolean @default(false)
+  usesLegacyCosting Boolean @default(false)
 
   // Unidades de stock que consume cada presentación (x6, x12, x30…).
   packUnits           Int      @default(1)
@@ -222,6 +223,8 @@ model Order {
   createdById  String?
   createdBy    User?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
   deliveryZone String?
+  requestedDeliveryDate DateTime? @db.Date
+  requestedDeliveryTime String?
 
   items           OrderItem[]
   stockMovements  OrderStockMovement[]

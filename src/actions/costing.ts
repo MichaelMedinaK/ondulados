@@ -181,19 +181,20 @@ export async function applySuggestedPrice(productId: string): Promise<ActionResu
   try {
     await prisma.$transaction(async (tx) => {
       const product = await tx.product.findUnique({
-        where: { id: productId },
+        where: { id: productId, usesLegacyCosting: true },
         select: { targetMarginPercent: true },
       });
-      if (!product) throw new BusinessError("El producto no existe.");
+      if (!product) throw new BusinessError("El producto no usa el costeo anterior.");
 
       const [costs, rules] = await Promise.all([loadProductCosts(tx), loadPricingRules(tx)]);
       const cost = costs.get(productId);
       if (cost === null || cost === undefined) throw new BusinessError("El producto no tiene costo calculado.");
       const price = suggestPrice(cost, rules, product.targetMarginPercent?.toNumber());
-      await tx.product.update({
-        where: { id: productId },
+      const { count } = await tx.product.updateMany({
+        where: { id: productId, usesLegacyCosting: true },
         data: { price: new Prisma.Decimal(price).toDecimalPlaces(2) },
       });
+      if (count === 0) throw new BusinessError("El producto ya no usa el costeo anterior.");
     }, TX_OPTIONS);
   } catch (error) {
     return handle(error);

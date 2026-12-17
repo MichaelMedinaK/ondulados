@@ -4,15 +4,11 @@ import { logoutAction } from "@/actions/auth";
 import { getCurrentAccess, SCHEDULE_EDITOR_ROLES } from "@/lib/authz";
 import { hasPermission } from "@/lib/permissions";
 import { todayKey } from "@/lib/schedule";
-import { DEFAULT_PRICING_RULES } from "@/lib/constants";
 import {
   getCurrentWeekSchedule,
   getDashboardStats,
-  getIngredients,
   getOrders,
-  getPricingRules,
   getProducts,
-  getRecipes,
   getStaff,
   getStockItems,
 } from "@/lib/queries";
@@ -53,14 +49,11 @@ export default async function ManagementPage() {
   const canEditSchedule = SCHEDULE_EDITOR_ROLES.includes(role);
 
   // Solo se consulta lo que el rol puede ver.
-  const [products, stockItems, orders, stats, ingredients, recipes, pricingRules, schedule, staff] = await Promise.all([
-    canReadStock || canSell ? getProducts() : [],
+  const [products, stockItems, orders, stats, schedule, staff] = await Promise.all([
+    canReadStock || canSell ? getProducts(hasPermission(permissions, "STOCK_WRITE")) : [],
     canReadStock ? getStockItems() : [],
     canReadOrders ? getOrders() : [],
     canReadOrders ? getDashboardStats() : null,
-    canReadStock ? getIngredients() : [],
-    canReadStock ? getRecipes() : [],
-    canReadStock ? getPricingRules() : { ...DEFAULT_PRICING_RULES },
     getCurrentWeekSchedule(),
     canEditSchedule ? getStaff() : undefined,
   ]);
@@ -73,9 +66,6 @@ export default async function ManagementPage() {
       stockItems={stockItems}
       orders={orders}
       stats={stats}
-      ingredients={ingredients}
-      recipes={recipes}
-      pricingRules={pricingRules}
       schedule={schedule}
       staff={staff}
       today={todayKey()}

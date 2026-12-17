@@ -14,7 +14,7 @@ import {
   type OrderStatus,
 } from "@/lib/constants";
 import { elapsedMinutes, formatCurrency, formatElapsed, formatTime } from "@/lib/format";
-import { whatsappLink } from "@/lib/whatsapp";
+import { formatRequestedDelivery, orderWhatsappLink } from "@/lib/whatsapp";
 import type { OrderDTO } from "@/types";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Spinner } from "@/components/ui/Spinner";
@@ -45,9 +45,7 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
   const PaymentIcon = o.paymentMethod ? PAYMENT_ICON[o.paymentMethod] : null;
   const AdvanceIcon = advanceTo ? ORDER_STATUS_UI[advanceTo].icon : null;
   const address = o.address;
-  const whatsapp = o.isWeb
-    ? whatsappLink(o.customerPhone, `Hola, te escribimos de Ondulados por tu pedido #${o.number} para coordinar la confirmación.`)
-    : null;
+  const whatsapp = o.isWeb ? orderWhatsappLink(o) : null;
 
   const change = (status: OrderStatus) =>
     startTransition(async () => {
@@ -100,8 +98,15 @@ export function OrderCard({ order: o, canUpdate, now }: Props) {
               {address.street} {address.streetNumber}
               {address.apartment && `, depto ${address.apartment}`}
               {address.city && ` (${address.city})`}
+              {o.deliveryZone && ` · ${o.deliveryZone}`}
             </span>
           </p>
+          {o.requestedDelivery && (
+            <p className="flex items-center gap-2 text-fg/80">
+              <Clock aria-hidden="true" className="h-4 w-4 shrink-0" />
+              Entrega solicitada: {formatRequestedDelivery(o.requestedDelivery)}
+            </p>
+          )}
           {address.notes && (
             <p className="flex items-start gap-2 text-fg/80">
               <StickyNote aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />

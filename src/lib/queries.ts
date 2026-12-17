@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_ORDER_STATUSES, TIMEZONE } from "@/lib/constants";
-import { computeProductCosts, suggestPrice, unitCostOf } from "@/lib/costing";
-import { loadCoster, loadPricingRules, toProductCostInput } from "@/lib/costing-server";
-import { presentationAvailability, productStockInclude } from "@/lib/stock";
+import { suggestPrice, unitCostOf } from "@/lib/costing";
+import { loadCoster, loadPricingRules } from "@/lib/costing-server";
+import { presentationAvailability } from "@/lib/stock";
 import type {
   DashboardStats,
   IngredientDTO,
@@ -109,25 +109,18 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   };
 }
 
-export async function getProducts(): Promise<ProductDTO[]> {
-  const [rows, { coster }, rules] = await Promise.all([
-    prisma.product.findMany({
-      orderBy: [{ isActive: "desc" }, { name: "asc" }],
-      include: {
-        ...productStockInclude,
-        recipe: { select: { id: true } },
-      },
-    }),
-    loadCoster(),
-    loadPricingRules(),
-  ]);
-
-  const costs = computeProductCosts(rows.map(toProductCostInput), coster);
+export async function getProducts(includeLegacy: boolean): Promise<ProductDTO[]> {
+  const rows = await prisma.product.findMany({
+    where: includeLegacy ? undefined : { usesLegacyCosting: false },
+    orderBy: [{ isActive: "desc" }, { name: "asc" }],
+    include: { stockItem: true, recipe: { select: { id: true } } },
+  });
 
   return rows.map((p) => {
-    const cost = costs.get(p.id) ?? null;
     const targetMarginPercent = p.targetMarginPercent?.toNumber() ?? null;
-    const { available, lowStock } = presentationAvailability(p);
+    const { available, lowStock } = p.usesLegacyCosting
+      ? { available: 0, lowStock: false }
+      : presentationAvailability({ ...p, components: [] });
     return {
       id: p.id,
       name: p.name,
@@ -139,6 +132,7 @@ export async function getProducts(): Promise<ProductDTO[]> {
       lowStock,
       stockItemId: p.stockItemId,
       isActive: p.isActive,
+      usesLegacyCosting: p.usesLegacyCosting,
       autoPrice: p.autoPrice,
       packUnits: p.packUnits,
       targetMarginPercent,
@@ -147,13 +141,6 @@ export async function getProducts(): Promise<ProductDTO[]> {
       priceFrozenStores: p.priceFrozenStores?.toNumber() ?? null,
       priceMercadoPago: p.priceMercadoPago?.toNumber() ?? null,
       recipeId: p.recipe?.id ?? null,
-      components: p.components.map((c) => ({
-        productId: c.productId,
-        name: c.product.name,
-        quantity: c.quantity,
-      })),
-      unitCost: cost,
-      suggestedPrice: cost === null ? null : suggestPrice(cost, rules, targetMarginPercent),
     };
   });
 }
@@ -241,6 +228,9 @@ export async function getOrders(limit = 100): Promise<OrderDTO[]> {
     paymentMethod: o.paymentMethod,
     isWeb: o.createdById === null,
     deliveryZone: o.deliveryZone,
+    requestedDelivery: o.requestedDeliveryDate && o.requestedDeliveryTime
+      ? { date: o.requestedDeliveryDate.toISOString().slice(0, 10), time: o.requestedDeliveryTime }
+      : null,
     customerName: o.customerName,
     customerPhone: o.customerPhone,
     subtotal: o.subtotal.toNumber(),

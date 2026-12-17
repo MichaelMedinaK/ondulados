@@ -21,14 +21,15 @@ export function CatalogPanel({ products, stockItems, canWrite }: Props) {
   const [editing, setEditing] = useState<ProductDTO | "new" | null>(null);
 
   const categories = useMemo(
-    () => [...new Set(products.map((p) => p.category).filter((c): c is string => !!c))].sort(),
+    () => [...new Set(products.filter((p) => !p.usesLegacyCosting).map((p) => p.category).filter((c): c is string => !!c))].sort(),
     [products],
   );
 
   const q = query.trim().toLowerCase();
-  const visible = products.filter(
-    (p) => !q || [p.name, p.sku, p.category].some((v) => v?.toLowerCase().includes(q)),
-  );
+  const menu = products.filter((p) => !p.usesLegacyCosting);
+  const legacy = products.filter((p) => p.usesLegacyCosting);
+  const matches = (p: ProductDTO) => !q || [p.name, p.sku, p.category].some((v) => v?.toLowerCase().includes(q));
+  const visible = menu.filter(matches);
 
   return (
     <section className="space-y-4" aria-labelledby="catalog-title">
@@ -64,8 +65,8 @@ export function CatalogPanel({ products, stockItems, canWrite }: Props) {
         <EmptyState
           icon={BookOpen}
           title="No hay productos para mostrar"
-          description={products.length === 0 ? "Crea el primer producto del catálogo para empezar." : "Prueba con otra búsqueda."}
-          action={products.length === 0 && canWrite ? (
+          description={menu.length === 0 ? "Creá el primer producto del catálogo para empezar." : "Probá con otra búsqueda."}
+          action={menu.length === 0 && canWrite ? (
             <button type="button" className="btn-primary" onClick={() => setEditing("new")}>
               <Plus aria-hidden="true" className="h-4 w-4" />
               Cargar producto
@@ -85,13 +86,13 @@ export function CatalogPanel({ products, stockItems, canWrite }: Props) {
                   <div className="min-w-0 flex-1">
                     <p className="font-bold leading-tight">{p.name}</p>
                     <p className="truncate text-xs text-fg/70">
-                      {[p.category, p.sku, p.components.length === 0 ? `${p.packUnits} u. por presentación` : "Promo"].filter(Boolean).join(" · ")}
+                      {[p.category, p.sku, p.unit, `${p.packUnits} u. por presentación`].filter(Boolean).join(" · ")}
                     </p>
                   </div>
                   <p className="shrink-0 text-right">
                     <span className="block text-lg font-extrabold tabular-nums">{formatCurrency(p.price)}</span>
-                    {p.unitCost !== null && (
-                      <span className="text-xs font-semibold text-fg/70">costo {formatCurrency(p.unitCost)}</span>
+                    {p.manualCost !== null && (
+                      <span className="text-xs font-semibold text-fg/70">costo {formatCurrency(p.manualCost)}</span>
                     )}
                   </p>
                 </div>
@@ -99,8 +100,8 @@ export function CatalogPanel({ products, stockItems, canWrite }: Props) {
                   <span className="badge border border-fg/50 tabular-nums">Presentaciones disponibles: {p.available}</span>
                   {!p.isActive && <span className="badge border border-fg/50 text-fg/70">Fuera del menú</span>}
                 </div>
-                {p.unitCost !== null && (
-                  <p className="text-sm font-semibold">Ganancia por presentación: {formatCurrency(round2(p.price - p.unitCost))}</p>
+                {p.manualCost !== null && (
+                  <p className="text-sm font-semibold">Ganancia por presentación: {formatCurrency(round2(p.price - p.manualCost))}</p>
                 )}
                 {canWrite && (
                   <button className="btn-secondary w-full" onClick={() => setEditing(p)}>
@@ -112,6 +113,22 @@ export function CatalogPanel({ products, stockItems, canWrite }: Props) {
             );
           })}
         </ul>
+      )}
+
+      {canWrite && legacy.length > 0 && (
+        <details className="card space-y-3">
+          <summary className="cursor-pointer font-bold">Productos anteriores fuera del menú ({legacy.length})</summary>
+          <p className="text-sm text-fg/70">Podés convertirlos en presentaciones comunes sin borrar sus datos anteriores.</p>
+          <ul className="divide-y divide-fg/15">
+            {legacy.filter(matches).map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="font-semibold">{p.name}</span>
+                <button type="button" className="btn-secondary" onClick={() => setEditing(p)}>Convertir</button>
+              </li>
+            ))}
+            {!legacy.some(matches) && <li className="py-2 text-sm text-fg/70">No hay productos anteriores que coincidan con la búsqueda.</li>}
+          </ul>
+        </details>
       )}
 
       <ProductFormSheet target={editing} categories={categories} stockItems={stockItems} onClose={() => setEditing(null)} />

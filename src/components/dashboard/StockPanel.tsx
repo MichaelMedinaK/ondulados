@@ -1,6 +1,6 @@
 "use client";
 
-import { Boxes, Plus, Search, SlidersHorizontal, TriangleAlert } from "lucide-react";
+import { Boxes, Pencil, Plus, Search, TriangleAlert } from "lucide-react";
 import { useState, useTransition } from "react";
 import { adjustStock } from "@/actions/stock";
 import { cn } from "@/lib/cn";
@@ -20,7 +20,7 @@ export function StockPanel({ items, canWrite }: Props) {
   const [query, setQuery] = useState("");
   const [onlyLow, setOnlyLow] = useState(false);
   const [adjusting, setAdjusting] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<StockItemDTO | "new" | null>(null);
 
   const lowCount = items.filter(isLowStock).length;
 
@@ -38,7 +38,7 @@ export function StockPanel({ items, canWrite }: Props) {
           <p className="text-sm font-semibold text-fg/70">Cargá las unidades físicas. Los paquetes, categorías y precios se configuran en Catálogo.</p>
         </div>
         {canWrite && (
-          <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
+          <button type="button" className="btn-primary" onClick={() => setEditing("new")}>
             <Plus aria-hidden="true" className="h-5 w-5" />
             Nuevo artículo
           </button>
@@ -103,9 +103,9 @@ export function StockPanel({ items, canWrite }: Props) {
                       <td className="px-4 py-3"><StockBadge level={level} /></td>
                       {canWrite && (
                         <td className="px-4 py-3 text-right">
-                          <button className="btn-secondary" onClick={() => setAdjusting(p.id)}>
-                            <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-                            Ajustar
+                          <button className="btn-secondary" onClick={() => setEditing(p)}>
+                            <Pencil aria-hidden="true" className="h-4 w-4" />
+                            Editar
                           </button>
                         </td>
                       )}
@@ -133,9 +133,9 @@ export function StockPanel({ items, canWrite }: Props) {
                     <StockBadge level={level} />
                   </div>
                   {canWrite && (
-                    <button className="btn-secondary w-full" onClick={() => setAdjusting(p.id)}>
-                      <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-                      Ajustar stock y mínimo
+                    <button className="btn-secondary w-full" onClick={() => setEditing(p)}>
+                      <Pencil aria-hidden="true" className="h-4 w-4" />
+                      Editar artículo
                     </button>
                   )}
                 </li>
@@ -146,7 +146,7 @@ export function StockPanel({ items, canWrite }: Props) {
       )}
 
       <StockAdjustSheet item={items.find((item) => item.id === adjusting) ?? null} onClose={() => setAdjusting(null)} />
-      {creating && <StockItemFormSheet onClose={() => setCreating(false)} />}
+      {editing && <StockItemFormSheet item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </section>
   );
 }

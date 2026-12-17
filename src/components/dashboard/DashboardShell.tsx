@@ -10,11 +10,8 @@ import { ACTIVE_ORDER_STATUSES } from "@/lib/constants";
 import { hasPermission, type Permission, type RoleName } from "@/lib/permissions";
 import type {
   DashboardStats,
-  IngredientDTO,
   OrderDTO,
-  PricingRulesDTO,
   ProductDTO,
-  RecipeDTO,
   StaffDTO,
   StockItemDTO,
   WeekScheduleDTO,
@@ -24,7 +21,6 @@ import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ToastProvider } from "@/components/ui/Toast";
 import { CatalogPanel } from "./CatalogPanel";
-import { CostingPanel, ingredientIsLow } from "./CostingPanel";
 import { KpiBar } from "./KpiBar";
 import { NewSalePanel } from "./NewSalePanel";
 import { OrderStatusBadge } from "./order-ui";
@@ -33,13 +29,12 @@ import { isLowStock } from "./product-ui";
 import { SchedulePanel } from "./SchedulePanel";
 import { StockPanel } from "./StockPanel";
 
-type TabId = "catalog" | "stock" | "costing" | "sale" | "orders" | "schedule";
+type TabId = "catalog" | "stock" | "sale" | "orders" | "schedule";
 
 // Sin permiso, la sección la ve cualquier cuenta con acceso al panel.
 const TABS: { id: TabId; label: string; icon: LucideIcon; permission?: Permission }[] = [
   { id: "catalog", label: "Catálogo", icon: BookOpen, permission: "STOCK_READ" },
   { id: "stock", label: "Stock", icon: Boxes, permission: "STOCK_READ" },
-  // Recetas y costeo detallado quedan ocultos por ahora; el código sigue disponible.
   { id: "sale", label: "Nueva venta", icon: ShoppingCart, permission: "ORDER_CREATE" },
   { id: "orders", label: "Pedidos", icon: ClipboardList, permission: "ORDER_READ" },
   { id: "schedule", label: "Horarios", icon: CalendarDays },
@@ -54,9 +49,6 @@ interface Props {
   stockItems: StockItemDTO[];
   orders: OrderDTO[];
   stats: DashboardStats | null;
-  ingredients: IngredientDTO[];
-  recipes: RecipeDTO[];
-  pricingRules: PricingRulesDTO;
   schedule: WeekScheduleDTO;
   today: string;
   // Solo para quienes pueden cargar horarios.
@@ -70,9 +62,6 @@ export function DashboardShell({
   stockItems,
   orders,
   stats,
-  ingredients,
-  recipes,
-  pricingRules,
   schedule,
   today,
   staff,
@@ -97,16 +86,12 @@ export function DashboardShell({
   const canReadOrders = hasPermission(permissions, "ORDER_READ");
   const canCreateOrder = hasPermission(permissions, "ORDER_CREATE");
   const lowStockCount = stockItems.filter(isLowStock).length;
-  const lowIngredientCount = ingredients.filter(ingredientIsLow).length;
   const activeOrders = orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status));
   const recentActiveOrders = activeOrders.slice(0, 3);
 
   const badgeFor = (id: TabId) => {
     if (id === "orders" && activeOrders.length > 0) return { count: activeOrders.length, tone: "bg-amber text-brown" };
     if (id === "stock" && lowStockCount > 0) return { count: lowStockCount, tone: "bg-danger text-on-primary" };
-    if (id === "costing" && lowIngredientCount > 0) {
-      return { count: lowIngredientCount, tone: "bg-danger text-on-primary" };
-    }
     return null;
   };
 
@@ -313,15 +298,6 @@ export function DashboardShell({
             )}
             {active === "stock" && (
               <StockPanel items={stockItems} canWrite={hasPermission(permissions, "STOCK_WRITE")} />
-            )}
-            {active === "costing" && (
-              <CostingPanel
-                ingredients={ingredients}
-                recipes={recipes}
-                products={products}
-                rules={pricingRules}
-                canWrite={hasPermission(permissions, "STOCK_WRITE")}
-              />
             )}
             {active === "sale" && <NewSalePanel products={products} orders={orders} onGoToStock={canReadStock ? () => setActive("stock") : undefined} />}
             {active === "orders" && (

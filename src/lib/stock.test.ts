@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { presentationAvailability, stockRequirements, type StockedProduct } from "./stock";
 
 const tequenos = { id: "tequenos", name: "Tequeños", stock: BigInt(192), minStock: BigInt(12) };
-const pack6 = { packUnits: 6, stockItem: tequenos, components: [] };
+const pack6 = { packUnits: 6, stockItem: tequenos, usesLegacyCosting: false, components: [] };
 const pack12 = { ...pack6, packUnits: 12 };
 
 test("shared stock yields only complete presentations for each size", () => {
@@ -29,6 +29,7 @@ test("a combo merges components sharing stock before checking its limiting artic
   const combo: StockedProduct = {
     packUnits: 1,
     stockItem: null,
+    usesLegacyCosting: true,
     components: [
       { product: pack6, quantity: 2 },
       { product: pack12, quantity: 1 },
@@ -38,4 +39,17 @@ test("a combo merges components sharing stock before checking its limiting artic
   assert.equal(presentationAvailability(combo).available, 8);
   salsa.stock = BigInt(7);
   assert.equal(presentationAvailability(combo).available, 3);
+});
+
+test("a converted product sells against its own linked stock, not the preserved combo components", () => {
+  const comboStock = { id: "cajas", name: "Cajas listas", stock: BigInt(20), minStock: BigInt(0) };
+  const converted: StockedProduct = {
+    packUnits: 4,
+    stockItem: comboStock,
+    usesLegacyCosting: false,
+    components: [{ product: pack6, quantity: 2 }],
+  };
+  assert.equal(presentationAvailability(converted).available, 5);
+  const moves = stockRequirements([{ product: converted, quantity: 2 }]);
+  assert.deepEqual([...moves ?? []], [["cajas", { source: comboStock, units: BigInt(8) }]]);
 });

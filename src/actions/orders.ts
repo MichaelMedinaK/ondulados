@@ -7,8 +7,8 @@ import { authorize, getCurrentAccess } from "@/lib/authz";
 import { BusinessError, TX_OPTIONS } from "@/lib/costing-server";
 import { ORDER_STATUSES, ORDER_TRANSITIONS, type OrderStatus } from "@/lib/constants";
 import { hasPermission } from "@/lib/permissions";
-import { productStockInclude, stockRequirements, type StockedProduct } from "@/lib/stock";
-import { orderSchema, webOrderSchema, type OrderInput, type WebOrderInput } from "@/lib/validations";
+import { activeMenuProduct, productStockInclude, stockRequirements, type StockedProduct } from "@/lib/stock";
+import { isFutureDelivery, orderSchema, webOrderSchema, type OrderInput, type WebOrderInput } from "@/lib/validations";
 import type { ActionResult } from "@/types";
 
 function revalidateOrders() {
@@ -58,19 +58,33 @@ async function reserveStock(
 export async function createWebOrder(input: WebOrderInput): Promise<ActionResult<{ number: number; subtotal: number }>> {
   const parsed = webOrderSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
-  const { items, ...customer } = parsed.data;
+  const { items, delivery, ...customer } = parsed.data;
+  if (delivery && !isFutureDelivery(delivery.date, delivery.time)) {
+    return { ok: false, error: "Elegí una fecha y hora de entrega futuras (hora argentina)." };
+  }
   const quantities = new Map(items.map(({ productId, quantity }) => [productId, quantity]));
 
   try {
     const products = await prisma.product.findMany({
-      where: { id: { in: [...quantities.keys()] }, isActive: true },
+      where: { id: { in: [...quantities.keys()] }, ...activeMenuProduct },
       select: { id: true, name: true, price: true },
     });
     const { subtotal, lines } = priceLines(products, quantities);
     if (subtotal.gt("9999999999.99")) throw new BusinessError("El importe supera el máximo permitido.");
 
     const order = await prisma.order.create({
-      data: { ...customer, subtotal, total: subtotal, items: { create: lines } },
+      data: {
+        ...customer,
+        subtotal,
+        total: subtotal,
+        items: { create: lines },
+        ...(delivery && {
+          deliveryZone: delivery.zone,
+          deliveryAddress: { create: delivery.address },
+          requestedDeliveryDate: new Date(`${delivery.date}T00:00:00Z`),
+          requestedDeliveryTime: delivery.time,
+        }),
+      },
       select: { number: true },
     });
     revalidateOrders();
@@ -99,7 +113,7 @@ export async function createOrder(input: OrderInput): Promise<ActionResult<{ num
     const order = await prisma.$transaction(async (tx) => {
       // Precios siempre desde la DB, nunca desde el cliente.
       const products = await tx.product.findMany({
-        where: { id: { in: [...quantities.keys()] }, isActive: true },
+        where: { id: { in: [...quantities.keys()] }, ...activeMenuProduct },
         include: productStockInclude,
       });
       const { subtotal, lines } = priceLines(products, quantities);

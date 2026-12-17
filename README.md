@@ -43,7 +43,7 @@ Usuario inicial: `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` del `.env` (por defe
 | `npm run db:up` / `db:down` | Levantar / bajar Postgres en Docker. |
 | `npm run db:migrate` / `db:deploy` | Migraciones en desarrollo / producción. |
 | `npm run db:seed` / `db:studio` | Seed / Prisma Studio. |
-| `node --import tsx --test src/lib/schedule.test.ts src/lib/stock.test.ts src/lib/validations.test.ts` | Tests unitarios (17, lógica pura). |
+| `node --import tsx --test src/lib/schedule.test.ts src/lib/stock.test.ts src/lib/validations.test.ts src/lib/whatsapp.test.ts` | Tests unitarios (lógica pura). |
 
 ## 2. Stack
 
@@ -53,10 +53,9 @@ Next.js 15 (App Router, Server Actions) · React 19 · TypeScript · Prisma 6 ·
 ## 3. Funcionalidades
 
 ### Catálogo público (`/`)
-- Lista los productos activos por categoría; el cliente arma el pedido con nombre, WhatsApp (con código de país) y zona de entrega
-  (vacía = retiro en el local).
-- Se crea un **pedido web** (`NUEVO`, sin forma de pago ni creador) y se ofrece abrir WhatsApp con el resumen;
-  el costo del delivery se confirma por ese medio.
+- El cliente arma el pedido con nombre y WhatsApp (con código de país). Para delivery indica barrio o localidad, calle, número, piso/depto opcional y una fecha y hora preferidas futuras (hora argentina). Para retiro en el local no se piden esos datos.
+- El pedido web ingresa como `NUEVO`, sin pago. Antes y después de enviarlo se destaca que el subtotal no incluye delivery y que su costo se confirma por WhatsApp.
+- En Gestión, el WhatsApp del cliente abre el chat con el número de pedido, los productos, el subtotal y la preferencia de entrega. El teléfono se guarda normalizado y el enlace se genera desde el pedido.
 
 ### Gestión (`/gestion`) — según rol
 
@@ -66,8 +65,8 @@ Desde **Pedidos activos** y **Stock crítico** se abre la sección correspondien
 
 | Sección | Quién | Qué hace |
 | --- | --- | --- |
-| Catálogo | GASTRONOMICO (edita), OPERADOR (ve) | Productos/presentaciones (x6, x12…), precios por canal, combos/promos. |
-| Stock | GASTRONOMICO (edita), OPERADOR (ve) | Artículos físicos (`StockItem`), ajustes y mínimos; alertas de stock bajo. |
+| Catálogo | GASTRONOMICO (edita), OPERADOR (ve) | Editá nombre, categoría, SKU, etiqueta de venta, artículo vinculado, unidades por presentación, costo manual, precios y visibilidad. |
+| Stock | GASTRONOMICO (edita), OPERADOR (ve) | Editá nombre, unidades y mínimo de cada artículo físico. Siguen disponibles los ajustes rápidos y las alertas. |
 | Nueva venta | GASTRONOMICO, OPERADOR | Venta en el local o delivery; descuenta stock al registrar. Ticket imprimible. |
 | Pedidos | GASTRONOMICO, OPERADOR | Tablero Nuevos → En preparación → Listos → Finalizados, con alertas de demora (20/40 min). |
 | Horarios | todos (GASTRONOMICO y ADMIN editan) | Calendario semanal lunes–domingo, 8 a 24 h, turnos superpuestos y tramos sin cubrir. |
@@ -76,8 +75,9 @@ Desde **Pedidos activos** y **Stock crítico** se abre la sección correspondien
 | Admin → Parámetros | ADMIN | Pautas de precio: % de ganancia, % de merma, redondeo. |
 | Cuenta → Contraseña | todos | Cambio de contraseña (invalida sesiones anteriores vía `passwordVersion`). |
 
-Recetas, insumos y costeo detallado existen en el código (`CostingPanel`, `src/actions/costing.ts`) pero la pestaña
-está oculta por ahora.
+Las recetas y combos anteriores no aparecen en el menú público ni en nuevas ventas. Para reutilizar uno,
+abrí **Catálogo → Productos anteriores fuera del menú → Convertir** y elegí su artículo de stock y costo manual.
+La conversión conserva sus relaciones anteriores y no cambia los movimientos de stock ya registrados.
 
 ## 4. Roles y permisos
 
@@ -93,10 +93,11 @@ Server Action revalida rol, estado activo y versión de contraseña contra la DB
 ## 5. Modelo de datos (resumen)
 
 - **Auth**: `Role`, `User` (+ `passwordVersion`), `PasswordResetToken` (hash SHA-256), modelos estándar de Auth.js.
-- **Catálogo y stock**: `Product` (presentación vendible, `packUnits`, precios por canal, `autoPrice`) →
-  `StockItem` (existencia física en unidades, `BigInt`). `ProductComponent` arma combos.
+- **Catálogo y stock**: `Product` (presentación, `packUnits`, costo manual y precios por canal) →
+  `StockItem` (existencia física en unidades, `BigInt`). `usesLegacyCosting` separa los productos anteriores
+  del menú; sus relaciones con `Recipe` y `ProductComponent` se conservan.
 - **Pedidos**: `Order` (`number` autoincremental, estado, totales, `createdById` null = pedido web, `deliveryZone`),
-  `OrderItem` (snapshot de nombre y precio), `DeliveryAddress`, `OrderStockMovement` (lo descontado, para devolver
+  `OrderItem` (snapshot de nombre y precio), `DeliveryAddress`, fecha y hora preferidas de delivery (`requestedDeliveryDate` / `requestedDeliveryTime`), `OrderStockMovement` (lo descontado, para devolver
   exacto al cancelar).
 - **Horarios**: `Shift` (usuario, fecha, `startHour`–`endHour`).
 - **Costeo**: `Ingredient` (costo = `packPrice / packSize`), `Recipe` (con rinde; sin producto = sub-receta),
@@ -120,6 +121,8 @@ Server Action revalida rol, estado activo y versión de contraseña contra la DB
 | `20261211120000_add_shifts` | Calendario de horarios. |
 | `20261217163000_separate_stock_from_catalog` | Stock separado del catálogo (`StockItem`, `OrderStockMovement`). |
 | `20261217170000_public_order_requests` | Pedidos web públicos; estados renombrados a `NUEVO`/`LISTO`/`FINALIZADO`. |
+| `20261217190000_web_delivery_preferences` | Fecha y hora preferidas de delivery; los pedidos anteriores conservan sus datos. |
+| `20261217180000_hide_legacy_catalog_products` | Excluye de nuevas ventas los productos con receta, combo o precio automático hasta convertirlos explícitamente. |
 
 El panel interno pasó de `/` a `/gestion`; `next.config.ts` redirige `/admin/*` y `/cuenta/*`.
 

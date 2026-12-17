@@ -11,8 +11,11 @@ interface Presentation {
 }
 
 export interface StockedProduct extends Presentation {
+  usesLegacyCosting: boolean;
   components: { quantity: number; product: Presentation }[];
 }
+
+export const activeMenuProduct = { isActive: true, usesLegacyCosting: false, stockItemId: { not: null } } as const;
 
 export const productStockInclude = {
   stockItem: true,
@@ -25,7 +28,9 @@ export const productStockInclude = {
 export function stockRequirements(lines: { product: StockedProduct; quantity: number }[]) {
   const moves = new Map<string, { source: StockSource; units: bigint }>();
   for (const { product, quantity } of lines) {
-    const parts = product.components.length ? product.components : [{ product, quantity: 1 }];
+    const parts = product.usesLegacyCosting && product.components.length
+      ? product.components
+      : [{ product, quantity: 1 }];
     for (const part of parts) {
       const source = part.product.stockItem;
       if (!source) return null;

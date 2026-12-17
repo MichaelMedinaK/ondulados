@@ -22,6 +22,7 @@ export interface ProductDTO {
   lowStock: boolean;
   stockItemId: string | null;
   isActive: boolean;
+  usesLegacyCosting: boolean;
   autoPrice: boolean;
   packUnits: number;
   // null usa el % de ganancia de las pautas globales.
@@ -31,12 +32,6 @@ export interface ProductDTO {
   priceFrozenStores: number | null;
   priceMercadoPago: number | null;
   recipeId: string | null;
-  // Con componentes es una promo/combo: su disponibilidad depende de sus productos.
-  components: { productId: string; name: string; quantity: number }[];
-  // Costo de producción por unidad de venta; null si no hay receta, componentes ni costo manual.
-  unitCost: number | null;
-  // Precio ideal según costo, merma y % de ganancia objetivo.
-  suggestedPrice: number | null;
 }
 
 export interface StockItemDTO {
@@ -96,6 +91,7 @@ export interface OrderDTO {
   paymentMethod: PaymentMethod | null;
   isWeb: boolean;
   deliveryZone: string | null;
+  requestedDelivery: { date: string; time: string } | null;
   customerName: string;
   customerPhone: string | null;
   subtotal: number;

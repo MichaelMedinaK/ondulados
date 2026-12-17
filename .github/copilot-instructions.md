@@ -21,7 +21,7 @@ npm run db:seed             # roles + ADMIN inicial (+ demo si SEED_DEMO_DATA=tr
 npm run dev                 # http://localhost:3000
 npm run typecheck           # tsc --noEmit
 npm run build               # prisma generate && next build
-node --import tsx --test src/lib/schedule.test.ts src/lib/stock.test.ts src/lib/validations.test.ts
+node --import tsx --test src/lib/schedule.test.ts src/lib/stock.test.ts src/lib/validations.test.ts src/lib/whatsapp.test.ts
 ```
 
 - No hay script `test` ni linter configurado. En PowerShell los globs (`src/lib/*.test.ts`) **no** se expanden: listar los archivos explícitamente.
@@ -49,14 +49,15 @@ node --import tsx --test src/lib/schedule.test.ts src/lib/stock.test.ts src/lib/
   - `GASTRONOMICO`: stock (lectura/escritura), ventas, pedidos, edita horarios.
   - `OPERADOR`: ventas y pedidos; stock solo lectura; ve horarios.
 - **Autorización siempre en el servidor**: cada Server Action empieza con `authorize("PERMISO")`, `authorizeAdmin()` o `authorizeScheduleEditor()` de `@/lib/authz`, que relee el usuario de la DB (rol actual, `isActive`, `passwordVersion`). El middleware solo verifica que haya sesión. Las páginas consultan únicamente lo que el rol puede ver.
-- **Catálogo vs. stock**: `Product` es la presentación que se vende (precio, `packUnits` x6/x12…); `StockItem` es la existencia física (`BigInt`, en unidades). Varios productos comparten un `StockItem`. Un combo/promo (`ProductComponent`) descuenta el stock de sus componentes. Cálculos en `src/lib/stock.ts` (`stockRequirements`, `presentationAvailability`).
+- **Catálogo vs. stock**: `Product` es la presentación que se vende (costo manual, precio, `packUnits` x6/x12…); `StockItem` es la existencia física (`BigInt`, en unidades). Varios productos comparten un `StockItem`. La edición de una cantidad absoluta usa el saldo que se mostró al abrir el formulario para no pisar ventas o ajustes concurrentes. Cálculos en `src/lib/stock.ts` (`stockRequirements`, `presentationAvailability`).
 - **Pedidos** (`src/actions/orders.ts`):
   - Estados: `NUEVO → EN_PREPARACION → LISTO → FINALIZADO`; `CANCELADO` desde cualquiera activo (`ORDER_TRANSITIONS`).
   - Venta interna (`createOrder`): descuenta stock al crearse, dentro de `prisma.$transaction(..., TX_OPTIONS)`, bloqueando `StockItem` en orden por id y registrando `OrderStockMovement`.
   - Pedido web (`createWebOrder`, público, `createdById = null`, sin `paymentMethod`): **no** descuenta stock hasta que el ADMIN lo pasa a `EN_PREPARACION`. El delivery se confirma por WhatsApp (`ORDERS_WHATSAPP_NUMBER`, `src/lib/whatsapp.ts`).
+  - Delivery web: guardar la dirección en `DeliveryAddress`, la zona en `deliveryZone` y la fecha y hora preferidas futuras en `Order` (hora argentina). Retiro no lleva esos datos. Generar el link de contacto con el teléfono normalizado y el resumen del pedido, sin almacenar una URL duplicada.
   - Cancelar devuelve exactamente lo registrado en `OrderStockMovement`.
   - Precios siempre desde la DB, nunca desde el cliente; `OrderItem.productName/unitPrice` son snapshots.
-- **Costeo**: `src/lib/costing.ts` es puro (lo usan servidor y vista previa); `costing-server.ts` lo une con Prisma. Recetas con sub-recetas (se valida que no haya ciclos). Solo `INSUMO` y `PACKAGING` son físicos. `PricingSettings` es una fila única `id = "default"`. La pestaña de recetas/costeo está oculta en `DashboardShell` pero el código sigue vigente.
+- **Costeo anterior**: los productos con `usesLegacyCosting` no se ofrecen en nuevas ventas. Su receta, combo y parámetros se conservan. Al convertirlos desde Catálogo, la presentación usa el stock vinculado y costo manual; el historial sigue usando sus snapshots y `OrderStockMovement`. No volver a inferir su modo de venta por la sola presencia de `Recipe` o `ProductComponent`.
 - **Horarios**: el local abre de 8 a 24 h (`endHour 24` = 00:00); semana lunes–domingo; fechas como `YYYY-MM-DD` en zona `America/Argentina/Buenos_Aires` (`src/lib/schedule.ts`).
 - Moneda `ARS`, locale `es-AR` (`src/lib/constants.ts`, `src/lib/format.ts`).
 - Login por `username` (correo o usuario simple) contra `User.email`. Los errores de login distinguen usuario inexistente / clave incorrecta / inactivo a pedido del negocio.

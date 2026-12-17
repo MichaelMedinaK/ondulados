@@ -3,12 +3,14 @@ import { Logo } from "@/components/brand/Logo";
 import { ThemeToggle } from "@/components/brand/ThemeToggle";
 import { PublicOrderForm } from "@/components/storefront/PublicOrderForm";
 import { prisma } from "@/lib/prisma";
+import { todayKey } from "@/lib/schedule";
+import { activeMenuProduct } from "@/lib/stock";
 
 export const dynamic = "force-dynamic";
 
 export default async function CatalogPage() {
   const products = await prisma.product.findMany({
-    where: { isActive: true },
+    where: activeMenuProduct,
     orderBy: [{ category: "asc" }, { name: "asc" }],
     select: { id: true, name: true, category: true, price: true },
   });
@@ -31,6 +33,7 @@ export default async function CatalogPage() {
       <PublicOrderForm
         products={products.map((product) => ({ ...product, price: product.price.toNumber() }))}
         businessPhone={process.env.ORDERS_WHATSAPP_NUMBER}
+        today={todayKey()}
       />
     </main>
   );

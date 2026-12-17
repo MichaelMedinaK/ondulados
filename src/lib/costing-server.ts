@@ -153,7 +153,7 @@ export async function recalcAutoPrices(db: Db = prisma) {
     loadProductCosts(db),
     loadPricingRules(db),
     db.product.findMany({
-      where: { autoPrice: true },
+      where: { autoPrice: true, usesLegacyCosting: true },
       select: { id: true, price: true, targetMarginPercent: true },
     }),
   ]);
@@ -166,8 +166,11 @@ export async function recalcAutoPrices(db: Db = prisma) {
       suggestPrice(cost, rules, p.targetMarginPercent?.toNumber()),
     ).toDecimalPlaces(2);
     if (price.equals(p.price)) continue;
-    await db.product.update({ where: { id: p.id }, data: { price } });
-    updated++;
+    const { count } = await db.product.updateMany({
+      where: { id: p.id, autoPrice: true, usesLegacyCosting: true },
+      data: { price },
+    });
+    updated += count;
   }
   return updated;
 }

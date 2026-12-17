@@ -44,7 +44,7 @@ export function NewSalePanel({ products, orders, onGoToStock }: Props) {
   const [pending, startTransition] = useTransition();
   const toast = useToast();
 
-  const menu = useMemo(() => products.filter((p) => p.isActive), [products]);
+  const menu = useMemo(() => products.filter((p) => p.isActive && !p.usesLegacyCosting && p.stockItemId), [products]);
   const categories = useMemo(
     () => [...new Set(menu.map((p) => p.category).filter((c): c is string => !!c))].sort(),
     [menu],

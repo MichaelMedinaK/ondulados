@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { INGREDIENT_KINDS, PAYMENT_METHODS } from "./constants";
+import { INGREDIENT_KINDS, PAYMENT_METHODS, TIMEZONE } from "./constants";
 import { ROLE_NAMES } from "./permissions";
-import { CLOSE_HOUR, formatHour, isValidDateKey, OPEN_HOUR } from "./schedule";
+import { CLOSE_HOUR, formatHour, isValidDateKey, OPEN_HOUR, todayKey } from "./schedule";
 
 const optionalText = (max: number) =>
   z
@@ -113,7 +113,7 @@ const recipeYieldSchema = z.coerce
 const optionalMoney = z.coerce
   .number()
   .min(0, "Los montos no pueden ser negativos.")
-  .max(100_000_000)
+  .max(99_999_999.99)
   .nullish()
   .transform((v) => v ?? null);
 
@@ -123,60 +123,37 @@ export const productSchema = z.object({
   sku: optionalText(40),
   category: optionalText(60),
   unit: z.string().trim().min(1, "Ingresa la unidad.").max(10),
-  price: z.coerce.number().min(0, "El precio no puede ser negativo.").max(100_000_000),
+  price: z.coerce.number().min(0, "El precio no puede ser negativo.").max(99_999_999.99),
   isActive: z.boolean(),
-  autoPrice: z.boolean(),
   packUnits: z.coerce
     .number()
     .int("Las unidades por presentación deben ser enteras.")
     .min(1, "La presentación trae al menos 1 unidad.")
     .max(10_000),
-  targetMarginPercent: z.coerce
-    .number()
-    .min(0, "El % de ganancia no puede ser negativo.")
-    .max(1000, "% de ganancia fuera de rango.")
-    .nullish()
-    .transform((v) => v ?? null),
   manualCost: optionalMoney,
-  stockItemId: nullableId,
+  stockItemId: z.string().trim().min(1, "Vinculá un artículo de stock a la presentación."),
   priceWholesale: optionalMoney,
   priceFrozenStores: optionalMoney,
   priceMercadoPago: optionalMoney,
-  // null quita la receta; si se omite, la receta existente no se toca.
-  recipe: z.object({ yieldQty: recipeYieldSchema, items: recipeItemsSchema }).nullish(),
-  // Productos que forman la promo; vacío la convierte en producto común.
-  components: z
-    .array(
-      z.object({
-        productId: z.string().min(1),
-        quantity: z.coerce.number().int("Las cantidades deben ser enteras.").min(1).max(999),
-      }),
-    )
-    .max(50, "Demasiados productos en la promo.")
-    .refine(
-      (items) => new Set(items.map((i) => i.productId)).size === items.length,
-      "Hay productos repetidos en la promo.",
-    )
-    .default([]),
-}).refine(({ recipe, components }) => !(recipe && components.length > 0), {
-  path: ["components"],
-  message: "Una promo se arma con productos, no con una receta.",
-}).refine(({ components, stockItemId }) => components.length > 0 ? !stockItemId : !!stockItemId, {
-  path: ["stockItemId"],
-  message: "Vincula un artículo de stock a la presentación; las promos usan sus componentes.",
+  convertLegacy: z.boolean().optional(),
+}).refine(({ id, convertLegacy, manualCost }) => !convertLegacy || (!!id && manualCost !== null), {
+  path: ["manualCost"],
+  message: "Para convertir el producto, ingresá su costo real por presentación.",
 });
 
-const minStock = z.coerce.number().int("El mínimo debe ser entero.").min(0, "El mínimo no puede ser negativo.").max(Number.MAX_SAFE_INTEGER);
+const requiredNumber = z.union([z.number(), z.string().trim().min(1, "Ingresá la cantidad.")]).transform(Number);
+const minStock = requiredNumber.pipe(z.number().int("El mínimo debe ser entero.").min(0, "El mínimo no puede ser negativo.").max(Number.MAX_SAFE_INTEGER));
+const stockCount = requiredNumber.pipe(z.number().int("El stock debe ser entero.").min(0, "El stock no puede ser negativo.").max(Number.MAX_SAFE_INTEGER));
 
 export const stockItemSchema = z.object({
   name: z.string().trim().min(2, "Ingresa el nombre del artículo.").max(120),
-  stock: z.coerce.number().int("El stock debe ser entero.").min(0, "El stock no puede ser negativo.").max(1_000_000),
+  stock: stockCount,
   minStock,
 });
 
-export const setMinStockSchema = z.object({
+export const updateStockItemSchema = stockItemSchema.extend({
   stockItemId: z.string().min(1),
-  minStock,
+  previousStock: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
 });
 
 export const adjustStockSchema = z.object({
@@ -233,6 +210,14 @@ export const pricingSettingsSchema = z.object({
 });
 
 const customerName = z.string().trim().min(2, "Ingresa el nombre del cliente.").max(100);
+const dateKey = z.string().refine(isValidDateKey, "Fecha inválida.");
+const deliveryAddressSchema = z.object({
+  street: z.string().trim().min(2, "Ingresá la calle.").max(120),
+  streetNumber: z.string().trim().min(1, "Ingresá la numeración.").max(20),
+  apartment: optionalText(30),
+  city: optionalText(80),
+  notes: optionalText(300),
+});
 
 export const orderSchema = z.object({
   customerName,
@@ -240,13 +225,7 @@ export const orderSchema = z.object({
   paymentMethod: z.enum(PAYMENT_METHODS, { message: "Selecciona un método de pago." }),
   deliveryFee: z.coerce.number().min(0, "El envío no puede ser negativo.").max(10_000_000),
   // null identifica retiro en local; las entregas siguen exigiendo calle y número.
-  address: z.object({
-    street: z.string().trim().min(2, "Ingresa la calle.").max(120),
-    streetNumber: z.string().trim().min(1, "Ingresa la numeración.").max(20),
-    apartment: optionalText(30),
-    city: optionalText(80),
-    notes: optionalText(300),
-  }).nullable(),
+  address: deliveryAddressSchema.nullable(),
   items: z
     .array(
       z.object({
@@ -262,20 +241,35 @@ export const orderSchema = z.object({
 
 export const MAX_WEB_ORDER_LINES = 30;
 
+const deliveryClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: TIMEZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export function isFutureDelivery(date: string, time: string, now = new Date()) {
+  const today = todayKey(TIMEZONE, now);
+  return date > today || (date === today && time > deliveryClock.format(now));
+}
+
 export const webOrderSchema = z.object({
   customerName,
   customerPhone: z.string().trim().max(30)
     .transform((value) => value.replace(/[\s()-]/g, ""))
     .pipe(z.string().regex(/^\+[1-9]\d{7,14}$/, "Ingresa tu WhatsApp con código de país, por ejemplo +54 9 11 1234 5678.")),
-  deliveryZone: z.string().trim().min(2, "Ingresa tu barrio o localidad.").max(80).nullable(),
+  delivery: z.object({
+    zone: z.string().trim().min(2, "Ingresá tu barrio o localidad.").max(80),
+    address: deliveryAddressSchema,
+    date: dateKey,
+    time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Elegí una hora válida."),
+  }).nullable(),
   items: z.array(z.object({
     productId: z.string().min(1).max(64),
     quantity: z.number().int().min(1).max(999),
   })).min(1, "Agrega al menos un producto.").max(MAX_WEB_ORDER_LINES)
     .refine((items) => new Set(items.map(({ productId }) => productId)).size === items.length, "No repitas productos en el pedido."),
 });
-
-const dateKey = z.string().refine(isValidDateKey, "Fecha inválida.");
 
 export const shiftSchema = z
   .object({
@@ -304,7 +298,7 @@ export const weekSchema = z.object({ weekStart: dateKey });
 export type CreateUserInput = z.input<typeof createUserSchema>;
 export type ProductInput = z.input<typeof productSchema>;
 export type StockItemInput = z.input<typeof stockItemSchema>;
-export type SetMinStockInput = z.input<typeof setMinStockSchema>;
+export type UpdateStockItemInput = z.input<typeof updateStockItemSchema>;
 export type OrderInput = z.input<typeof orderSchema>;
 export type WebOrderInput = z.input<typeof webOrderSchema>;
 export type IngredientInput = z.input<typeof ingredientSchema>;
