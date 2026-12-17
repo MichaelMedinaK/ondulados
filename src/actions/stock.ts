@@ -29,7 +29,6 @@ export async function saveProduct(input: ProductInput): Promise<ActionResult> {
 
   try {
     await prisma.$transaction(async (tx) => {
-      // El catálogo define el producto; las cantidades se cargan después en Stock.
       const product = id
         ? await tx.product.update({ where: { id }, data })
         : await tx.product.create({ data });

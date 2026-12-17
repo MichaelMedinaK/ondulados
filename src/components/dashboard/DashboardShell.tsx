@@ -37,7 +37,7 @@ type TabId = "catalog" | "stock" | "costing" | "sale" | "orders" | "schedule";
 const TABS: { id: TabId; label: string; icon: LucideIcon; permission?: Permission }[] = [
   { id: "catalog", label: "Catálogo", icon: BookOpen, permission: "STOCK_READ" },
   { id: "stock", label: "Stock", icon: Boxes, permission: "STOCK_READ" },
-  { id: "costing", label: "Recetas", icon: ChefHat, permission: "STOCK_READ" },
+  // Recetas y costeo detallado quedan ocultos por ahora; el código sigue disponible.
   { id: "sale", label: "Nueva venta", icon: ShoppingCart, permission: "ORDER_CREATE" },
   { id: "orders", label: "Pedidos", icon: ClipboardList, permission: "ORDER_READ" },
   { id: "schedule", label: "Horarios", icon: CalendarDays },
@@ -74,7 +74,8 @@ export function DashboardShell({
   staff,
 }: Props) {
   const tabs = TABS.filter((t) => !t.permission || hasPermission(permissions, t.permission));
-  const [active, setActive] = useState<TabId | undefined>(tabs[0]?.id);
+  // "home" es el resumen general, al que se vuelve tocando el logo.
+  const [active, setActive] = useState<TabId | "home">("home");
   const [collapsed, setCollapsed] = useState(false);
 
   useEffect(() => {
@@ -114,7 +115,9 @@ export function DashboardShell({
         >
           <div className={cn("mb-5 flex items-center gap-2", collapsed ? "flex-col" : "justify-between")}>
             <h1>
-              <Logo variant="circular" className={collapsed ? "w-11" : "w-16"} />
+              <HomeButton isActive={active === "home"} onClick={() => setActive("home")}>
+                <Logo variant="circular" className={collapsed ? "w-11" : "w-16"} />
+              </HomeButton>
             </h1>
             <button
               type="button"
@@ -199,7 +202,9 @@ export function DashboardShell({
         <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border/10 bg-surface px-4 py-2 md:hidden">
           <div className="flex min-w-0 items-center gap-3">
             <h1>
-              <Logo variant="circular" className="w-11" />
+              <HomeButton isActive={active === "home"} onClick={() => setActive("home")}>
+                <Logo variant="circular" className="w-11" />
+              </HomeButton>
             </h1>
             <div className="min-w-0 text-xs">
               <p className="truncate text-sm font-bold">{user.name}</p>
@@ -226,14 +231,44 @@ export function DashboardShell({
 
         <main className="min-w-0 flex-1">
           <div className="mx-auto w-full max-w-[1600px] space-y-4 p-4 pb-32 md:p-6 md:pb-6">
-            <KpiBar stats={stats} lowStockCount={canReadStock ? lowStockCount : null} />
+            {active === "home" &&
+              (tabs.length > 0 ? (
+                <section aria-labelledby="home-title" className="space-y-4">
+                  <h2 id="home-title" className="text-xl font-extrabold">Hola, {user.name.split(" ")[0]}</h2>
+                  <KpiBar stats={stats} lowStockCount={canReadStock ? lowStockCount : null} />
+                  <nav aria-label="Accesos directos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    {tabs.map((t) => {
+                      const badge = badgeFor(t.id);
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => setActive(t.id)}
+                          className="card relative flex min-h-24 flex-col items-center justify-center gap-2 p-3 text-sm font-bold transition hover:bg-fg/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
+                        >
+                          <t.icon aria-hidden="true" className="h-6 w-6 text-amber" />
+                          {t.label}
+                          {badge && (
+                            <span className={cn("absolute right-2 top-2 rounded-full px-2 py-0.5 text-xs font-extrabold tabular-nums", badge.tone)}>
+                              {badge.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </section>
+              ) : (
+                <EmptyState
+                  icon={ShoppingCart}
+                  title="Sin secciones habilitadas"
+                  description="Tu rol no tiene permisos asignados. Contacta a un administrador."
+                />
+              ))}
 
             {active === "catalog" && (
               <CatalogPanel
                 products={products}
-                ingredients={ingredients}
-                recipes={recipes}
-                rules={pricingRules}
                 canWrite={hasPermission(permissions, "STOCK_WRITE")}
               />
             )}
@@ -254,13 +289,6 @@ export function DashboardShell({
               <OrdersPanel orders={orders} canUpdate={hasPermission(permissions, "ORDER_UPDATE_STATUS")} />
             )}
             {active === "schedule" && <SchedulePanel initial={schedule} today={today} staff={staff} />}
-            {!active && (
-              <EmptyState
-                icon={ShoppingCart}
-                title="Sin secciones habilitadas"
-                description="Tu rol no tiene permisos asignados. Contacta a un administrador."
-              />
-            )}
           </div>
         </main>
 
@@ -307,5 +335,20 @@ export function DashboardShell({
         )}
       </div>
     </ToastProvider>
+  );
+}
+
+function HomeButton({ isActive, onClick, children }: { isActive: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={isActive ? "page" : undefined}
+      aria-label="Inicio"
+      title="Inicio"
+      className="block rounded-2xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-95"
+    >
+      {children}
+    </button>
   );
 }

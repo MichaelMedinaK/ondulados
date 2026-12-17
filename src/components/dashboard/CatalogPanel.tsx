@@ -4,21 +4,17 @@ import { BookOpen, Pencil, Plus, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/cn";
 import { formatCurrency } from "@/lib/format";
-import type { IngredientDTO, ProductDTO, RecipeDTO } from "@/types";
-import type { PricingRules } from "@/lib/costing";
+import type { ProductDTO } from "@/types";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { productIcon } from "./product-ui";
 import { ProductFormSheet } from "./ProductFormSheet";
 
 interface Props {
   products: ProductDTO[];
-  ingredients: IngredientDTO[];
-  recipes: RecipeDTO[];
-  rules: PricingRules;
   canWrite: boolean;
 }
 
-export function CatalogPanel({ products, ingredients, recipes, rules, canWrite }: Props) {
+export function CatalogPanel({ products, canWrite }: Props) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ProductDTO | "new" | null>(null);
 
@@ -38,7 +34,7 @@ export function CatalogPanel({ products, ingredients, recipes, rules, canWrite }
         <div>
           <h2 id="catalog-title" className="text-2xl font-extrabold">Catálogo</h2>
           <p className="text-sm font-semibold text-fg/70">
-            Define aquí tus productos. Luego les cargas stock y quedan disponibles para vender.
+            Cargá cada producto con su costo, precio de venta y cuántos tenés.
           </p>
         </div>
         {canWrite && (
@@ -97,9 +93,8 @@ export function CatalogPanel({ products, ingredients, recipes, rules, canWrite }
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <span className="badge border border-fg/50 tabular-nums">Stock: {p.stock}</span>
                   {!p.isActive && <span className="badge border border-fg/50 text-fg/70">No disponible</span>}
-                  {p.recipeId !== null && <span className="badge border border-fg/50 text-fg/70">Con receta</span>}
-                  {p.autoPrice && <span className="badge border border-fg/50 text-fg/70">Precio automático</span>}
                 </div>
                 {canWrite && (
                   <button className="btn-secondary w-full" onClick={() => setEditing(p)}>
@@ -113,15 +108,7 @@ export function CatalogPanel({ products, ingredients, recipes, rules, canWrite }
         </ul>
       )}
 
-      <ProductFormSheet
-        target={editing}
-        categories={categories}
-        ingredients={ingredients}
-        recipes={recipes}
-        products={products}
-        rules={rules}
-        onClose={() => setEditing(null)}
-      />
+      <ProductFormSheet target={editing} categories={categories} onClose={() => setEditing(null)} />
     </section>
   );
 }

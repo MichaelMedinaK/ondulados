@@ -138,6 +138,13 @@ export const productSchema = z.object({
     .nullish()
     .transform((v) => v ?? null),
   manualCost: optionalMoney,
+  // Cantidad disponible; si se omite, el stock no se toca.
+  stock: z.coerce
+    .number()
+    .int("El stock debe ser un número entero.")
+    .min(0, "El stock no puede ser negativo.")
+    .max(1_000_000)
+    .optional(),
   priceWholesale: optionalMoney,
   priceFrozenStores: optionalMoney,
   priceMercadoPago: optionalMoney,

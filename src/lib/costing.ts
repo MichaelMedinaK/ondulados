@@ -154,14 +154,15 @@ export interface ProductCostInput {
 }
 
 /**
- * Costo de producir una unidad de venta: receta, suma de componentes (promos)
- * o costo cargado a mano. null cuando no hay forma de calcularlo.
+ * Costo de producir una unidad de venta: costo cargado a mano, receta o suma
+ * de componentes (promos). null cuando no hay forma de calcularlo.
  */
 export function computeProductCosts(products: ProductCostInput[], coster: RecipeCoster) {
   const costs = new Map<string, number | null>();
   for (const p of products) {
     if (p.components.length > 0) continue;
-    costs.set(p.id, p.recipeId ? coster.unitCostOf(p.recipeId) : p.manualCost);
+    // El costo real cargado a mano manda sobre la receta.
+    costs.set(p.id, p.manualCost ?? (p.recipeId ? coster.unitCostOf(p.recipeId) : null));
   }
   for (const p of products) {
     if (p.components.length === 0) continue;
