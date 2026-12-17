@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpen, Boxes, CalendarDays, ChefHat, ClipboardList, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, ShoppingCart } from "lucide-react";
+import { BookOpen, Boxes, CalendarDays, ClipboardList, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Plus, ShoppingCart } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -27,6 +27,7 @@ import { CatalogPanel } from "./CatalogPanel";
 import { CostingPanel, ingredientIsLow } from "./CostingPanel";
 import { KpiBar } from "./KpiBar";
 import { NewSalePanel } from "./NewSalePanel";
+import { OrderStatusBadge } from "./order-ui";
 import { OrdersPanel } from "./OrdersPanel";
 import { isLowStock } from "./product-ui";
 import { SchedulePanel } from "./SchedulePanel";
@@ -93,12 +94,15 @@ export function DashboardShell({
   };
 
   const canReadStock = hasPermission(permissions, "STOCK_READ");
+  const canReadOrders = hasPermission(permissions, "ORDER_READ");
+  const canCreateOrder = hasPermission(permissions, "ORDER_CREATE");
   const lowStockCount = stockItems.filter(isLowStock).length;
   const lowIngredientCount = ingredients.filter(ingredientIsLow).length;
-  const activeOrders = orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status)).length;
+  const activeOrders = orders.filter((o) => ACTIVE_ORDER_STATUSES.includes(o.status));
+  const recentActiveOrders = activeOrders.slice(0, 3);
 
   const badgeFor = (id: TabId) => {
-    if (id === "orders" && activeOrders > 0) return { count: activeOrders, tone: "bg-amber text-brown" };
+    if (id === "orders" && activeOrders.length > 0) return { count: activeOrders.length, tone: "bg-amber text-brown" };
     if (id === "stock" && lowStockCount > 0) return { count: lowStockCount, tone: "bg-danger text-on-primary" };
     if (id === "costing" && lowIngredientCount > 0) {
       return { count: lowIngredientCount, tone: "bg-danger text-on-primary" };
@@ -203,7 +207,7 @@ export function DashboardShell({
 
         {/* Cabecera (móvil) */}
         <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-border/10 bg-surface px-4 py-2 md:hidden">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2">
             <h1>
               <HomeButton isActive={active === "home"} onClick={() => setActive("home")}>
                 <Logo variant="circular" className="w-11" />
@@ -214,7 +218,7 @@ export function DashboardShell({
               <p className="font-semibold text-fg/70">{user.role}</p>
             </div>
           </div>
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 gap-0.5">
             <ThemeToggle iconOnly />
             <Link
               href="/gestion/cuenta/contrasena"
@@ -233,13 +237,44 @@ export function DashboardShell({
         </header>
 
         <main className="min-w-0 flex-1">
-          <div className="mx-auto w-full max-w-[1600px] space-y-4 p-4 pb-32 md:p-6 md:pb-6">
+          <div className="mx-auto w-full max-w-[1600px] space-y-4 p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:p-6 md:pb-6">
             {active === "home" &&
               (tabs.length > 0 ? (
                 <section aria-labelledby="home-title" className="space-y-4">
                   <h2 id="home-title" className="text-xl font-extrabold">Hola, {user.name.split(" ")[0]}</h2>
-                  <KpiBar stats={stats} lowStockCount={canReadStock ? lowStockCount : null} />
-                  <nav aria-label="Accesos directos" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  <KpiBar
+                    stats={stats}
+                    lowStockCount={canReadStock ? lowStockCount : null}
+                    onViewOrders={canReadOrders ? () => setActive("orders") : undefined}
+                    onViewStock={canReadStock ? () => setActive("stock") : undefined}
+                  />
+                  {canCreateOrder && (
+                    <button type="button" className="btn-primary w-full md:hidden" onClick={() => setActive("sale")}>
+                      <Plus aria-hidden="true" className="h-5 w-5" />
+                      Nueva venta
+                    </button>
+                  )}
+                  {canReadOrders && (
+                    <section aria-labelledby="home-activity-title" className="card md:hidden">
+                      <h3 id="home-activity-title" className="font-extrabold">Pedidos en curso</h3>
+                      {recentActiveOrders.length > 0 ? (
+                        <ul className="mt-2 divide-y divide-border/10">
+                          {recentActiveOrders.map((order) => (
+                            <li key={order.id} className="flex items-center justify-between gap-2 py-2 last:pb-0">
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold tabular-nums">Pedido #{order.number}</p>
+                                {order.customerName && <p className="truncate text-xs text-muted">{order.customerName}</p>}
+                              </div>
+                              <OrderStatusBadge status={order.status} className="shrink-0" />
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-sm text-muted">No hay pedidos en curso para mostrar.</p>
+                      )}
+                    </section>
+                  )}
+                  <nav aria-label="Accesos directos" className="hidden grid-cols-3 gap-3 md:grid lg:grid-cols-6">
                     {tabs.map((t) => {
                       const badge = badgeFor(t.id);
                       return (
@@ -304,7 +339,7 @@ export function DashboardShell({
             style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
           >
             {tabs.map((t) => {
-              const badge = badgeFor(t.id);
+              const badge = active === "home" ? null : badgeFor(t.id);
               const isActive = active === t.id;
               return (
                 <button
@@ -315,7 +350,7 @@ export function DashboardShell({
                 >
                   <span
                     className={cn(
-                      "relative flex h-8 w-16 items-center justify-center rounded-full transition",
+                      "relative flex h-8 w-full max-w-16 items-center justify-center rounded-full transition",
                       isActive ? "bg-amber/10 text-amber" : "text-muted",
                     )}
                   >
@@ -323,7 +358,7 @@ export function DashboardShell({
                     {badge && (
                       <span
                         className={cn(
-                          "absolute -right-1 -top-1 min-w-5 rounded-full px-1 text-center text-[10px] font-extrabold leading-5 tabular-nums ring-2 ring-bg",
+                          "absolute -top-1 right-0 min-w-5 rounded-full px-1 text-center text-[10px] font-extrabold leading-5 tabular-nums ring-2 ring-bg",
                           badge.tone,
                         )}
                       >

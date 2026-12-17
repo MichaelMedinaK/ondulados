@@ -73,6 +73,15 @@ node --import tsx --test src/lib/schedule.test.ts src/lib/stock.test.ts src/lib/
 - Comentarios breves, en español, solo cuando explican un porqué.
 - No levantar `npm run dev`, `npm run start` ni servicios de la aplicación para probar manualmente la UI o navegarla con un browser; esa verificación la hace el usuario. Validar con pruebas automatizadas y comprobaciones estáticas/build existentes, sin iniciar la aplicación, salvo que el usuario lo pida expresamente.
 
+## Documentación (obligatorio al terminar cada cambio)
+
+Al final de **todo** cambio, antes de darlo por terminado, actualizar siempre:
+
+1. **Este archivo** (`.github/copilot-instructions.md`): stack, comandos, estructura, reglas del dominio, convenciones y pendientes que hayan cambiado o sean nuevos.
+2. **`README.md`**: funcionalidades, roles y permisos, modelo de datos, variables de entorno, historial de cambios relevantes (sección 6, incluir migraciones nuevas) y pendientes/riesgos.
+
+Si el cambio no afecta ninguno de los dos, decirlo explícitamente en el resumen final. Mantener ambos documentos coherentes entre sí y con el código.
+
 ## Pendientes conocidos
 
 - `src/lib/mail.ts` solo loguea en desarrollo y lanza error en producción: falta un proveedor real de correo.

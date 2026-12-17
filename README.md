@@ -4,6 +4,9 @@ Aplicación web para un local gastronómico: **catálogo público de pedidos** p
 (`/gestion`) para ventas, pedidos, stock, catálogo, horarios del personal, usuarios y parámetros de precio.
 
 > Guía para agentes de IA: [.github/copilot-instructions.md](.github/copilot-instructions.md).
+>
+> **Regla de mantenimiento:** al final de cada cambio en el código hay que actualizar este README y
+> `.github/copilot-instructions.md` para que reflejen el estado real del proyecto.
 
 ## 1. Puesta en marcha
 
@@ -56,6 +59,11 @@ Next.js 15 (App Router, Server Actions) · React 19 · TypeScript · Prisma 6 ·
   el costo del delivery se confirma por ese medio.
 
 ### Gestión (`/gestion`) — según rol
+
+En móvil, la barra inferior reúne las secciones habilitadas. El inicio muestra indicadores del día,
+un acceso rápido a **Nueva venta** y hasta tres pedidos en curso, según los permisos del rol.
+Desde **Pedidos activos** y **Stock crítico** se abre la sección correspondiente.
+
 | Sección | Quién | Qué hace |
 | --- | --- | --- |
 | Catálogo | GASTRONOMICO (edita), OPERADOR (ve) | Productos/presentaciones (x6, x12…), precios por canal, combos/promos. |

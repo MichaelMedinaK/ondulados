@@ -1,4 +1,4 @@
-import { Banknote, ClipboardList, TriangleAlert } from "lucide-react";
+import { Banknote, ChevronRight, ClipboardList, TriangleAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatCurrency } from "@/lib/format";
@@ -20,29 +20,46 @@ interface KpiCardProps {
   hint?: string;
   tone: Tone;
   className?: string;
+  onClick?: () => void;
 }
 
-function KpiCard({ icon: Icon, label, value, hint, tone, className }: KpiCardProps) {
-  return (
-    <div className={cn("flex min-w-0 items-center gap-3 rounded-xl border border-border/10 bg-surface p-3", className)}>
+function KpiCard({ icon: Icon, label, value, hint, tone, className, onClick }: KpiCardProps) {
+  const classes = cn("flex min-w-0 items-center gap-2 rounded-xl border border-border/10 bg-surface p-3 sm:gap-3", className);
+  const content = (
+    <>
       <span className={cn("hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg min-[380px]:flex", TONE[tone])}>
         <Icon aria-hidden="true" className="h-4 w-4" />
       </span>
-      <div className="min-w-0">
-        <p className="truncate text-xs font-medium text-muted">{label}</p>
-        <p className="truncate text-xl font-extrabold tabular-nums leading-tight xl:text-2xl">{value}</p>
-        {hint && <p className="truncate text-xs text-muted">{hint}</p>}
-      </div>
-    </div>
+      <span className="min-w-0 flex-1">
+        <span className="block text-xs font-medium text-muted">{label}</span>
+        <span className="block break-words text-xl font-extrabold tabular-nums leading-tight xl:text-2xl">{value}</span>
+        {hint && <span className="block text-xs text-muted">{hint}</span>}
+      </span>
+    </>
+  );
+
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(classes, "text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]")}
+    >
+      {content}
+      <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-amber" />
+    </button>
+  ) : (
+    <div className={classes}>{content}</div>
   );
 }
 
 interface KpiBarProps {
   stats: DashboardStats | null;
   lowStockCount: number | null;
+  onViewOrders?: () => void;
+  onViewStock?: () => void;
 }
 
-export function KpiBar({ stats, lowStockCount }: KpiBarProps) {
+export function KpiBar({ stats, lowStockCount, onViewOrders, onViewStock }: KpiBarProps) {
   if (!stats && lowStockCount === null) return null;
 
   return (
@@ -63,6 +80,7 @@ export function KpiBar({ stats, lowStockCount }: KpiBarProps) {
             value={String(stats.activeOrders)}
             hint="Sin entregar"
             tone="warning"
+            onClick={onViewOrders}
           />
         </>
       )}
@@ -73,6 +91,7 @@ export function KpiBar({ stats, lowStockCount }: KpiBarProps) {
           value={String(lowStockCount)}
           hint="Bajo el mínimo"
           tone={lowStockCount > 0 ? "danger" : "neutral"}
+          onClick={onViewStock}
         />
       )}
     </section>
